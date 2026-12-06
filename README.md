@@ -1,9 +1,34 @@
 # TrackDay Agents 🏍️
 
 System multiagentowy do wyszukiwania i monitorowania torowań motocyklowych (PoC).
-**Etap: Laboratorium 2 – implementacja pierwszego agenta AI: Agent 1 „Poszukiwacz Terminów” (Event Scout).**
+**Etap: Laboratorium 3 – dwa niezależne agenty AI w jednej aplikacji: Agent 1 „Poszukiwacz Terminów” (Lab 2)
+i Agent 3 „Meteorolog” (Lab 3).**
 
 Autor: Izabela Gańko
+
+---
+
+## Laboratorium 3 – Meteorolog (skrót)
+
+Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab3_Izabela Gańko.pdf`](docs/meritorical%20docs/PAAI_Lab3_Izabela%20Gańko.pdf)
+(źródło: [`docs/TrackDay_Agents_Lab3.html`](docs/TrackDay_Agents_Lab3.html)). Rozdziały 1–8 poniżej opisują Agenta 1 z Lab 2.
+
+- **Wybór agenta:** `app.py` to nawigacja (`st.navigation`) z sekcją „Agenci” – strony
+  `app_pages/poszukiwacz.py` (Agent 1, bez zmian funkcjonalnych) i `app_pages/meteorolog.py` (Agent 3).
+  Agenci działają niezależnie; przycisk „Sprawdź pogodę” przy terminie tylko wypełnia formularz Meteorologa.
+- **Meteorolog** (`trackday/agents/weather.py`): ocenia pogodę i warunki do jazdy na torze godzina po godzinie –
+  kiedy pada, kiedy tor wyschnie, do której spakować się przed burzą. Dwa wywołania modelu (interpretacja pytania →
+  `WeatherQuery`, ocena → `WeatherAssessment`), a pomiędzy nimi kod: dane Open-Meteo (prognoza 16 dni, archiwum ERA5,
+  statystyka z 10 lat dla odległych terminów), model schnięcia toru, okna opadów (`trackday/tools/weather.py`).
+  Wynik modelu jest walidowany z danymi. Pytania spoza roli (terminy, ceny, dojazd, rekomendacja) – odmowa.
+- **Testy:** `pytest` – 140 testów; `scripts/evaluate_lab3.py` – 16 przypadków dla obu agentów z prawdziwym modelem
+  (wynik `qwen2.5:7b`: 16/16, [`docs/lab3/`](docs/lab3/)); regresja Agenta 1:
+  `scripts/evaluate.py --out docs/lab3/regresja_agent1_ollama_qwen2.5_7b.md` (8/11, jak w Lab 2).
+- **Ograniczenia:** [`docs/lab3/ograniczenia.md`](docs/lab3/ograniczenia.md).
+
+```powershell
+.venv\Scripts\python.exe scripts/evaluate_lab3.py --model ollama:qwen2.5:7b
+```
 
 ---
 
@@ -263,11 +288,16 @@ godzina rozpoczęcia i nitka REVERS rozróżniają dwa wydarzenia tego samego dn
 ## 8. Struktura projektu i dalszy rozwój
 
 ```
-app.py                      # interfejs Streamlit
+app.py                      # punkt wejścia Streamlit: nawigacja, wybór agenta
+app_pages/poszukiwacz.py    # strona Agenta 1
+app_pages/meteorolog.py     # strona Agenta 3
 trackday/
   agents/base.py            # BaseAgent - wspólny interfejs agentów
   agents/event_scout.py     # Agent 1 - Poszukiwacz Terminów
-  agents/prompts.py         # instrukcje systemowe
+  agents/weather.py         # Agent 3 - Meteorolog
+  agents/prompts.py         # instrukcje systemowe obu agentów
+  tools/weather.py          # Open-Meteo, analiza godzinowa, schnięcie toru, statystyka
+  ui_common.py, ui_weather.py  # wspólne elementy UI, wykresy pogody
   llm.py                    # komunikacja z modelem (Anthropic) + FakeLLM do testów
   models.py                 # schematy Pydantic (wyjście LLM, wydarzenie, raport)
   tools/fetch.py            # pobieranie źródeł (SSRF, robots.txt, limity)
@@ -283,9 +313,10 @@ data/tracks.json            # domyślna lista torów ze współrzędnymi (potem 
 data/samples/               # strony przykładowe (zestaw testowy)
 tests/                      # testy pytest + tests/golden/expected_events.json
 scripts/evaluate.py         # testy z prawdziwym modelem -> docs/wyniki_testow_<model>.md
+scripts/evaluate_lab3.py    # testy obu agentów (Lab 3) -> docs/lab3/
 docs/testy.md               # plan i opis testów
 ```
 
-Kolejne etapy: Agent 2 Nawigator (Nominatim + haversine), Agent 3 Meteorolog (Open-Meteo), Agent 4 Strażnik Miejsc
+Kolejne etapy: Agent 2 Nawigator (Nominatim + haversine), Agent 4 Strażnik Miejsc
 (APScheduler, powiadomienia), Agent 5 Doradca (ranking i rekomendacja, czat), orkiestracja LangGraph,
 logowanie Google i Kalendarz Google, Chroma (etap 2).
