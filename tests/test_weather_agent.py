@@ -297,3 +297,34 @@ def test_ranges_written_into_one_field_are_understood():
     r = agent.run(WeatherInput(track="Tor Poznań", date_start=DAY, reference_date=TODAY))
     assert [(w.start, w.end) for w in r.assessment.days[0].time_windows] == [("08:00", "15:00"), ("15:00", "18:00")]
     assert not [w for w in r.warnings if "nieczytelny" in w or "z danych" in w]
+
+
+# ---------------------------------------------------------------- poprawki po testach Lab 3 (M6, M8)
+def test_model_date_dropped_when_question_has_no_time():
+    """M6: „Jak zwykle jest z pogodą na Torze Poznań?” - qwen2.5:7b wpisywał jutrzejszą datę."""
+    q = query(track="Tor Poznań", date_start="2027-06-11")
+    agent, llm, meteo = make_agent(responder(q, good_assessment()))
+    r = agent.run(WeatherInput(question="Jak zwykle jest z pogodą na Torze Poznań?", reference_date=TODAY))
+    assert r.message.startswith("Doprecyzuj: brakuje data") and meteo.calls == []
+    assert any("nie określa terminu" in w for w in r.warnings)
+
+
+def test_model_date_kept_when_question_mentions_time():
+    q = query(track="Tor Poznań", date_start="2027-06-12")
+    agent, llm, meteo = make_agent(responder(q, good_assessment()))
+    r = agent.run(WeatherInput(question="Czy w sobotę będzie sucho na Torze Poznań?", reference_date=TODAY))
+    assert r.date_start == DAY and r.message is None
+
+
+def test_mentions_time():
+    from trackday.agents.weather import mentions_time
+    assert all(mentions_time(q) for q in ["jutro?", "w sobotę", "14.06", "w czerwcu", "w weekend", "w środę"])
+    assert not any(mentions_time(q) for q in ["Jak zwykle jest z pogodą na Torze Poznań?", "Czy będzie sucho?"])
+
+
+def test_unknown_track_from_question_is_reported():
+    """M8: tor spoza listy ma dać komunikat „Nie znam toru”, a nie „brakuje tor”."""
+    agent, llm, meteo = make_agent(responder(query(track="Nürburgring", date_start="2027-06-11")))
+    r = agent.run(WeatherInput(question="Czy jutro będzie sucho na Nürburgringu?", reference_date=TODAY))
+    assert "Nie znam toru „Nürburgring”" in r.message
+    assert "także gdy toru nie ma na liście" in llm.calls[0][0].replace("TAKŻE", "także")

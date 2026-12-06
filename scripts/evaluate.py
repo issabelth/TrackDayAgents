@@ -189,11 +189,13 @@ def run(model: str) -> str:
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--model", default=get_settings().model)
+    p.add_argument("--out", help="Ścieżka pliku wyników (domyślnie docs/wyniki_testow_<model>.md)")
     args = p.parse_args()
     if not is_local(args.model) and not get_settings().api_key:
         sys.exit("Brak ANTHROPIC_API_KEY - ustaw go w pliku .env albo użyj modelu lokalnego: --model ollama:qwen2.5:7b")
     md = run(args.model)
     safe = "".join(c if c.isalnum() or c in "-." else "_" for c in args.model)
-    path = PROJECT_ROOT / "docs" / f"wyniki_testow_{safe}.md"
+    path = Path(args.out) if args.out else PROJECT_ROOT / "docs" / f"wyniki_testow_{safe}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(md, encoding="utf-8")
     print(f"\nZapisano: {path}")

@@ -142,3 +142,29 @@ def test_no_sources():
     agent, llm = make_agent(perfect_responder)
     report = agent.run(ScoutInput(sources=[], reference_date=REF))
     assert report.events == [] and not llm.calls
+
+
+def test_pasted_text_single_link_used_when_model_omits_it():
+    """B9 (regresja z Lab 2): kilka terminów ze wspólnym „Zapisy: https://…” - model nie przypisał linku."""
+    text = ("Terminy 2027: 10.05 Tor Poznań (600 zł), 24.05 Silesia Ring (550 zł). "
+            "Zapisy: https://moto.example/zapisy")
+
+    def responder(system, user):
+        return ExtractionResult(events=[ev(name="T1", date_start="2027-05-10", track="Tor Poznań", url=None),
+                                        ev(name="T2", date_start="2027-05-24", track="Silesia Ring", url=None)],
+                                warnings=[], suspicious_instructions=False)
+    agent, _ = make_agent(responder)
+    report = agent.run(ScoutInput(pasted_text=text, reference_date=REF))
+    assert [e.url for e in report.events] == ["https://moto.example/zapisy"] * 2
+    assert all("link uzupełniony z treści (jedyny link w tekście)" in e.issues for e in report.events)
+
+
+def test_pasted_text_with_several_links_is_not_guessed():
+    text = "10.05 Tor Poznań https://a.example/1 oraz 24.05 Silesia Ring https://b.example/2"
+
+    def responder(system, user):
+        return ExtractionResult(events=[ev(name="T1", date_start="2027-05-10", track="Tor Poznań", url=None)],
+                                warnings=[], suspicious_instructions=False)
+    agent, _ = make_agent(responder)
+    report = agent.run(ScoutInput(pasted_text=text, reference_date=REF))
+    assert report.events == [] and "brak linku do wydarzenia" in report.sources[0].warnings[-1]

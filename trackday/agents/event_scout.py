@@ -50,6 +50,15 @@ _TIME_RX = re.compile(r"(?<![\d.])([01]?\d|2[0-3])[.:]([0-5]\d)(?![\d.])")
 _TIME_HINT_RX = re.compile(r"(?:godz\.?|godzina|start|o)\s*([01]?\d|2[0-3])[.:]([0-5]\d)(?![\d.])", re.I)
 
 
+_URL_RX = re.compile(r"https?://[^\s<>\"'()\[\]]+")
+
+
+def single_url(text: str | None) -> str | None:
+    """Jedyny adres http(s) w tekście (bez końcowej interpunkcji) albo None, gdy linków jest 0 lub kilka."""
+    urls = {u.rstrip(".,;:!?") for u in _URL_RX.findall(text or "")}
+    return urls.pop() if len(urls) == 1 else None
+
+
 def _parse_time(text: str | None, require_hint: bool = False) -> str | None:
     """'13.30' / 'godz. 13:30' -> '13:30'. Z nazwy wydarzenia tylko po słowie 'godz.' (żeby nie brać dat)."""
     if not text:
@@ -253,14 +262,22 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
         sr.raw_events = len(extracted)
 
         # 4. Walidacja i normalizacja
+        # Wklejony tekst nie ma strony źródła, na którą można by wskazać. Gdy jest w nim dokładnie jeden link
+        # (np. wspólne „Zapisy: https://…” dla kilku terminów), a model go nie przypisał - używamy go.
+        shared_url = single_url(data.pasted_text) if src.kind == "text" else None
         events: list[TrackDayEvent] = []
         for ev, page_url, variants in extracted:
+            filled = False
+            if shared_url and not (ev.url or "").strip():
+                ev, filled = ev.model_copy(update={"url": shared_url}), True
             converted, problem = self._to_event(ev, src, page_url, data.reference_date, detail_page=detail_mode,
                                                 variants=variants)
             if converted is None:
                 sr.rejected_events += 1
                 sr.warnings.append(f"Odrzucono wpis '{ev.name}': {problem}")
             else:
+                if filled:
+                    converted.issues.append("link uzupełniony z treści (jedyny link w tekście)")
                 events.append(converted)
         sr.valid_events = len(events)
         report.steps.append(AgentStep(tool="validate",

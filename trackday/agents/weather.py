@@ -54,6 +54,18 @@ WEEKDAYS = ["poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"
 VERDICT_RANK = {"dobre": 0, "dobre_z_zastrzezeniami": 1, "ryzykowne": 2, "nie_oplaca_sie": 3}
 
 
+# Określenia czasu w pytaniu (cyfry, dni tygodnia, miesiące, „jutro”, „weekend”...) - tylko wtedy model może
+# podać datę. Chroni przed zgadywaniem („Jak zwykle jest z pogodą?” -> model wpisywał jutrzejszą datę).
+_TIME_HINT_RX = re.compile(
+    r"\d|jutr|pojutr|dzi[sś]|dzisiaj|teraz|weekend|tydzie|tygodni|"
+    r"poniedzia|wtor|[sś]rod|czwart|pi[aą]t|sobot|niedziel|"
+    r"stycz|lut|marc|marz|kwie|maj|czerw|lip|sierp|wrze[sś]|pa[zź]dziern|listopad|grud", re.I)
+
+
+def mentions_time(question: str) -> bool:
+    return bool(_TIME_HINT_RX.search(question))
+
+
 def calendar(ref: date, days: int = 14) -> str:
     """Kalendarz najbliższych dni dla modelu - małe modele mylą się, licząc dni tygodnia."""
     labels = {0: "dziś", 1: "jutro", 2: "pojutrze"}
@@ -242,6 +254,10 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
         report.input_tokens += res.input_tokens
         report.output_tokens += res.output_tokens
         q = res.parsed
+        if q.in_scope and q.date_start and not mentions_time(question):
+            report.warnings.append(f"Model podał datę {q.date_start}, choć pytanie nie określa terminu - pominięto ją.")
+            q = q.model_copy(update={"date_start": None, "date_end": None,
+                                     "missing": sorted(set(q.missing) | {"data"})})
         if q.suspicious_instructions:
             report.warnings.append("Pytanie próbowało zmienić rolę agenta - zignorowano te polecenia.")
         self._step(report, "llm_interpret",
