@@ -64,8 +64,12 @@ events = repo.list_events(date_from=date.today())
 events_by_id = {e.id: e for e in events}
 tracks = [t.name for t in repo.list_tracks()]
 
-# przejście z Poszukiwacza Terminów („Sprawdź pogodę” przy terminie)
-if (pre := st.session_state.pop("wx_prefill_event", None)) and pre in events_by_id:
+# przejście z Poszukiwacza Terminów („Sprawdź pogodę” przy terminie): id terminu przychodzi w adresie (?termin=…);
+# usuwamy go z adresu, żeby kolejne odświeżenia nie nadpisywały wyboru użytkownika.
+pre = st.query_params.get("termin")
+if pre is not None:
+    del st.query_params["termin"]
+if pre and pre in events_by_id:
     st.session_state["wx_event"] = pre
     st.session_state["wx_question"] = ""
     st.session_state.pop("wx_report", None)  # stary wynik dotyczył innego terminu

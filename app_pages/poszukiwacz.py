@@ -26,6 +26,14 @@ from trackday.views import (MONTHS, WEEKDAYS, DayGroup, all_groups, by_date, chi
                             month_weeks, overlaps, period_title, shift_month, track_colors, week_of)
 from trackday.ui_common import default_model_index, get_repo, model_options
 
+# Animacja ładowania na środku okna głównego, zanim pojawią się dane (pierwsze uruchomienie: baza, lista modeli
+# z Ollamy). Kontener znika (loading.empty()) tuż przed wyświetleniem właściwej treści strony.
+loading = st.empty()
+with loading.container(horizontal_alignment="center"):
+    st.space(160)
+    loading_spinner = st.spinner("Ładowanie terminów…")
+    loading_spinner.__enter__()
+
 settings = get_settings()
 repo = get_repo(str(settings.db_path))
 
@@ -103,6 +111,9 @@ with st.sidebar:
 
     st.button("Wyczyść zebrane terminy", width="stretch", help="Lista źródeł i torów zostaje bez zmian.",
               on_click=clear_events)
+
+loading_spinner.__exit__(None, None, None)
+loading.empty()
 
 # ============================================================== AKCJE
 if run_clicked:
@@ -478,10 +489,11 @@ with tab_events:
             with st.container(horizontal=True):
                 st.link_button("Strona wydarzenia / zapisy", e.url, icon=":material/open_in_new:")
                 # Przejście do drugiego agenta uruchamia UŻYTKOWNIK - agenci nie współpracują automatycznie.
-                if st.button("Sprawdź pogodę (Meteorolog)", key=f"wx_{e.id}", icon=":material/partly_cloudy_day:",
-                             help="Otwiera stronę Meteorologa z tym terminem i torem."):
-                    st.session_state["wx_prefill_event"] = e.id
-                    st.switch_page("app_pages/meteorolog.py")
+                # Link (a nie przycisk + st.switch_page): nawigacja odbywa się w przeglądarce, bez wyjątku
+                # RerunException w skrypcie, na którym zatrzymywał się debugger VS. Termin trafia w adresie strony.
+                st.page_link("app_pages/meteorolog.py", label="Sprawdź pogodę (Meteorolog)",
+                             icon=":material/partly_cloudy_day:", query_params={"termin": e.id},
+                             help="Otwiera stronę Meteorologa z tym terminem i torem.")
             if e.first_seen and e.last_seen:
                 st.caption(f"W bazie od {e.first_seen:%d.%m.%Y %H:%M} · ostatnio potwierdzony na stronie "
                            f"{e.last_seen:%d.%m.%Y %H:%M}")

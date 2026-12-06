@@ -118,11 +118,20 @@ def limit_string_lengths(schema: dict | list, max_chars: int) -> dict | list:
 
 
 def _ollama_base(url: str) -> str:
-    """OLLAMA_HOST bywa podany bez schematu albo jako 0.0.0.0 - normalizujemy do adresu klienta."""
+    """OLLAMA_HOST bywa podany bez schematu albo jako 0.0.0.0 - normalizujemy do adresu klienta.
+
+    'localhost' zamieniamy na 127.0.0.1: na Windows klient najpierw próbuje IPv6 (::1), na którym Ollama nie
+    nasłuchuje, i każde zapytanie czeka ok. 2 s - przy kilku modelach strona ładowała się kilkanaście sekund.
+    """
     url = url.strip().rstrip("/")
     if "://" not in url:
         url = "http://" + url
-    return url.replace("://0.0.0.0", "://localhost")
+    scheme, rest = url.split("://", 1)
+    host, sep, tail = rest.partition("/")
+    name, colon, port = host.rpartition(":") if host.count(":") == 1 else (host, "", "")
+    if name in ("0.0.0.0", "localhost"):
+        host = "127.0.0.1" + colon + port
+    return f"{scheme}://{host}{sep}{tail}"
 
 
 class OllamaLLM:
