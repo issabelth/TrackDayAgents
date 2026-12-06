@@ -36,7 +36,9 @@ class StructuredLLM(Protocol):
     model: str
 
     def extract(self, system: str, user: str, schema: type[T],
-                images: list[PreparedImage] | None = None) -> LLMResult[T]: ...
+                images: list[PreparedImage] | None = None,
+                max_tokens: int | None = None) -> LLMResult[T]: ...
+    # max_tokens: limit długości odpowiedzi (krótkie zadania, np. interpretacja pytania)
 
 
 class AnthropicLLM:
@@ -52,7 +54,7 @@ class AnthropicLLM:
         self.client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
 
     def extract(self, system: str, user: str, schema: type[T],
-                images: list[PreparedImage] | None = None) -> LLMResult[T]:
+                images: list[PreparedImage] | None = None, max_tokens: int | None = None) -> LLMResult[T]:
         a = self._anthropic
         content: str | list[dict] = user
         if images:  # obrazy (base64) przed tekstem polecenia
@@ -62,7 +64,7 @@ class AnthropicLLM:
         try:
             response = self.client.messages.parse(
                 model=self.model,
-                max_tokens=16000,
+                max_tokens=max_tokens or 16000,
                 system=system,
                 messages=[{"role": "user", "content": content}],
                 output_format=schema,
@@ -98,6 +100,23 @@ class AnthropicLLM:
         )
 
 
+def limit_string_lengths(schema: dict | list, max_chars: int) -> dict | list:
+    """Dodaje maxLength do pól tekstowych schematu JSON (in place).
+
+    Małe modele lokalne potrafią przy wymuszonym JSON „zapętlić się” i powtarzać to samo zdanie w jednym polu,
+    aż do limitu tokenów. Ollama respektuje maxLength, więc pole zostaje ucięte, a JSON pozostaje poprawny.
+    """
+    if isinstance(schema, dict):
+        if schema.get("type") == "string" and not {"maxLength", "enum", "const", "format"} & schema.keys():
+            schema["maxLength"] = max_chars
+        for v in schema.values():
+            limit_string_lengths(v, max_chars)
+    elif isinstance(schema, list):
+        for v in schema:
+            limit_string_lengths(v, max_chars)
+    return schema
+
+
 def _ollama_base(url: str) -> str:
     """OLLAMA_HOST bywa podany bez schematu albo jako 0.0.0.0 - normalizujemy do adresu klienta."""
     url = url.strip().rstrip("/")
@@ -115,6 +134,7 @@ class OllamaLLM:
 
     # Mniejsze fragmenty niż dla Claude: okno kontekstu lokalnego modelu jest ograniczone (num_ctx).
     max_chunk_chars = 15_000
+    max_field_chars = 1000  # ochrona przed zapętleniem w jednym polu tekstowym
 
     def __init__(self, model: str, base_url: str = "http://localhost:11434", num_ctx: int = 16384,
                  timeout_s: int = 600):
@@ -124,7 +144,7 @@ class OllamaLLM:
         self.timeout_s = timeout_s
 
     def extract(self, system: str, user: str, schema: type[T],
-                images: list[PreparedImage] | None = None) -> LLMResult[T]:
+                images: list[PreparedImage] | None = None, max_tokens: int | None = None) -> LLMResult[T]:
         import requests
         from pydantic import ValidationError
 
@@ -135,8 +155,9 @@ class OllamaLLM:
             "model": self.model,
             "stream": False,
             "think": False,  # modele z „myśleniem” (np. gemma4) - bez niego szybciej i bez zakłóceń JSON
-            "format": schema.model_json_schema(),
-            "options": {"temperature": 0, "num_ctx": self.num_ctx},
+            "format": limit_string_lengths(schema.model_json_schema(), self.max_field_chars),
+            "options": {"temperature": 0, "num_ctx": self.num_ctx,
+                        **({"num_predict": max_tokens} if max_tokens else {})},
             "messages": [{"role": "system", "content": system}, user_msg],
         }
         try:
@@ -220,7 +241,7 @@ class FakeLLM:
         self.images: list[list] = []
 
     def extract(self, system: str, user: str, schema: type[T],
-                images: list[PreparedImage] | None = None) -> LLMResult[T]:
+                images: list[PreparedImage] | None = None, max_tokens: int | None = None) -> LLMResult[T]:
         self.calls.append((system, user))
         self.images.append(list(images or []))
         out = self.responder(system, user)

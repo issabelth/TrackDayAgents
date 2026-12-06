@@ -100,15 +100,18 @@ Jeśli pytanie łączy pogodę z czymś innym, in_scope=true, a w notes zaznacz,
 ## Interpretacja
 - track: nazwa toru tak, jak w pytaniu; null, jeśli nie podano. Lista znanych torów jest poniżej - nie zgaduj
   toru, jeśli użytkownik go nie wskazał.
-- Daty w formacie YYYY-MM-DD względem daty referencyjnej. „jutro", „w sobotę" -> najbliższy taki dzień
-  w przyszłości; „w weekend" -> sobota (date_start) i niedziela (date_end). Brak roku -> najbliższa
-  przyszła data. Zapisz założenia w notes.
+- Daty w formacie YYYY-MM-DD. NIE licz dni tygodnia samodzielnie - przepisz datę z podanego kalendarza
+  najbliższych dni: „jutro" -> pozycja „jutro"; „w sobotę" -> najbliższa sobota z kalendarza;
+  „w weekend" -> najbliższa sobota (date_start) i niedziela (date_end). Data bez roku -> najbliższa
+  przyszła. Zapisz założenia w notes.
 - start_hour / end_hour tylko, gdy użytkownik podał godziny jazdy (np. „od 13:00" -> start_hour=13).
 - missing: wypisz brakujące informacje („tor", „data"). Nie wymyślaj ich.
+- notes i out_of_scope_reason: jedno krótkie zdanie.
 """
 
 WEATHER_PARSE_USER_TEMPLATE = """\
 Data referencyjna (dzisiaj): {reference_date} ({weekday})
+Kalendarz najbliższych dni: {calendar}
 Znane tory: {tracks}
 
 <pytanie_uzytkownika>
@@ -154,9 +157,16 @@ Zawsze wskaż, KIEDY pada (rano / po południu / przelotnie cały dzień) i co t
 - porywy ≥50 km/h -> ostrożnie; ≥70 km/h -> nie jeździć.
 
 ## Wynik
+- summary: 2-3 pełne zdania: jaka będzie pogoda, KIEDY pada (godziny) i co to oznacza dla jazdy.
+  Nie wystarczy jedno słowo.
+- warnings: tylko rzeczywiste ograniczenia TYCH danych (nie pisz o statystyce, gdy źródłem jest prognoza).
+- Statystykę oceniaj proporcjonalnie: np. opad w 20% dni oznacza, że zwykle (ok. 4 na 5 lat) jest sucho -
+  to dobre warunki z zastrzeżeniem; „nie_oplaca_sie" tylko gdy deszcz jest w większości lat. Nie pisz
+  o zimnie, jeśli średnia temperatura jest wysoka.
 - verdict: dobre / dobre_z_zastrzezeniami / ryzykowne / nie_oplaca_sie / brak_oceny.
-- tips: konkretne (np. opony deszczowe lub intermediate na poranek, dłuższa rozgrzewka opon, ubiór
-  przeciwdeszczowy, plan: jazda do 14:30, potem pakowanie).
+- tips: konkretne i wynikające z TYCH danych (np. rodzaj opon na mokre godziny, dłuższa rozgrzewka opon
+  przy zimnym asfalcie, ubiór przeciwdeszczowy, plan dnia według godzin opadów). Godziny w tips tylko
+  z danych - nie przepisuj przykładów.
 - warnings: niepewność (prognoza na >5 dni, statystyka zamiast prognozy, brak danych).
 - confidence: prognoza 0-2 dni do 0.9; 3-5 dni ≤0.75; 6-15 dni ≤0.6; statystyka ≤0.4.
 - Pisz po polsku, zwięźle.

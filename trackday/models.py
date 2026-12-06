@@ -375,8 +375,8 @@ class ClimateStats(BaseModel):
 
 
 class TimeWindow(BaseModel):
-    start: str = Field(description="Początek HH:MM")
-    end: str = Field(description="Koniec HH:MM")
+    start: str = Field(description="Tylko godzina początku, np. '08:00'")
+    end: str = Field(description="Tylko godzina końca, np. '11:00'")
     surface: Surface
     ride: RideCall
     comment: str = Field(description="Krótko: co się dzieje i co to znaczy dla jazdy")
