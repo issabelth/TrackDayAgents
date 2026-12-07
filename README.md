@@ -1,12 +1,33 @@
 # TrackDay Agents 🏍️
 
 System multiagentowy do wyszukiwania i monitorowania torowań motocyklowych (PoC).
-**Etap: Laboratorium 3 – dwa niezależne agenty AI w jednej aplikacji: Agent 1 „Poszukiwacz Terminów” (Lab 2)
-i Agent 3 „Meteorolog” (Lab 3).**
+**Etap: Laboratorium 4 – trzy niezależne agenty AI w jednej aplikacji: Agent 1 „Poszukiwacz Terminów” (Lab 2),
+Agent 2 „Nawigator” (Lab 4) i Agent 3 „Meteorolog” (Lab 3).**
 
 Autor: Izabela Gańko
 
 ---
+
+## Laboratorium 4 – Nawigator (skrót)
+
+Pełny opis: sprawozdanie [`docs/TrackDay_Agents_Lab4.html`](docs/TrackDay_Agents_Lab4.html) (role trzech agentów,
+schemat architektury – stan po Lab 4 i docelowy, wyniki testów, ograniczenia).
+
+- **Nowa strona:** `app_pages/nawigator.py` (menu „Agenci”, adres `/dojazd`) – pytanie albo formularz (miejsce startu,
+  tor, godzina przyjazdu, limit km / godzin jazdy, zakres dat); wynik: odpowiedź, mapa, tabela torów i terminów w zasięgu.
+  Strony Poszukiwacza i Meteorologa bez zmian.
+- **Nawigator** (`trackday/agents/navigator.py`): odległość i dojazd z miejsca użytkownika na tory, godzina wyjazdu
+  i torowania w zasięgu dojazdu. Dwa wywołania modelu (interpretacja pytania → `NavigationQuery`, odpowiedź →
+  `NavigationAnswer`), a pomiędzy nimi kod (`trackday/tools/geo.py`): geokodowanie Nominatim (pamięć podręczna
+  w SQLite), km drogą i czas jazdy z OSRM (szacunek z linii prostej, gdy OSRM nie odpowiada), godzina wyjazdu,
+  terminy z bazy Poszukiwacza. Odpowiedź walidowana: km i godziny tylko z danych. Pytania spoza roli – odmowa.
+- **Testy:** `pytest` – 181 testów; `scripts/evaluate_lab4.py` – 16 przypadków dla trzech agentów z prawdziwym modelem
+  (regresja zadań z Lab 3, rozdzielenie ról w obie strony, niejednoznaczne pytania; wynik `qwen2.5:7b`: 12/16 → 13/16 →
+  16/16 po poprawkach, [`docs/lab4/`](docs/lab4/)); regresja Agenta 1 z Lab 2: 8/11, jak wcześniej.
+
+```powershell
+.venv\Scripts\python.exe scripts/evaluate_lab4.py --model ollama:qwen2.5:7b
+```
 
 ## Laboratorium 3 – Meteorolog (skrót)
 
