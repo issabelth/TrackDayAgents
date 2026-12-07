@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
-from trackday.models import ScoutReport, Source, TrackDayEvent, TrackDef
+from trackday.models import GeoPoint, ScoutReport, Source, TrackDayEvent, TrackDef
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -54,6 +54,13 @@ CREATE TABLE IF NOT EXISTS sources (
 CREATE TABLE IF NOT EXISTS tracks (
     position    INTEGER PRIMARY KEY,
     data        TEXT NOT NULL             -- pełny JSON TrackDef
+);
+
+-- Pamięć podręczna geokodowania Nawigatora (zasady Nominatim: nie pytać dwa razy o to samo)
+CREATE TABLE IF NOT EXISTS geocache (
+    query       TEXT PRIMARY KEY,         -- znormalizowane zapytanie (małe litery)
+    data        TEXT NOT NULL,            -- pełny JSON GeoPoint
+    saved_at    TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS meta (
@@ -293,6 +300,19 @@ class EventRepository:
         with self._conn() as c:
             row = c.execute("SELECT report FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
         return ScoutReport.model_validate_json(row[0]) if row else None
+
+    # ---------------------------------------------------------- geokodowanie (Agent 2)
+    def get_geocode(self, query: str) -> GeoPoint | None:
+        from trackday.tools.geo import normalize_query
+        with self._conn() as c:
+            row = c.execute("SELECT data FROM geocache WHERE query = ?", (normalize_query(query),)).fetchone()
+        return GeoPoint.model_validate_json(row[0]) if row else None
+
+    def save_geocode(self, point: GeoPoint) -> None:
+        from trackday.tools.geo import normalize_query
+        with self._conn() as c:
+            c.execute("INSERT OR REPLACE INTO geocache(query, data, saved_at) VALUES (?, ?, ?)",
+                      (normalize_query(point.query), point.model_dump_json(), datetime.now().isoformat()))
 
     def seat_history(self, event_id: str) -> list[tuple[str, int | None]]:
         with self._conn() as c:
