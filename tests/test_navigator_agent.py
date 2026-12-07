@@ -6,7 +6,8 @@ terminy z bazy Agenta 1, godzinę wyjazdu oraz walidację odpowiedzi modelu wzgl
 
 from datetime import date, datetime
 
-from trackday.agents.navigator import NavigatorAgent, dedupe_sentences, month_calendar, month_range
+from trackday.agents.navigator import NavigatorAgent, dedupe_sentences, month_calendar, month_range, \
+    origin_in_question
 from trackday.agents.prompts import NAV_PARSE_SYSTEM
 from trackday.llm import FakeLLM, LLMError
 from trackday.models import NavigationAnswer, NavigationQuery, NavigatorInput, TrackDayEvent
@@ -261,3 +262,42 @@ def test_origin_inflected_polish_city_is_kept():
 
 def test_dedupe_sentences():
     assert dedupe_sentences("A jest blisko. B daleko. A jest blisko. C.") == "A jest blisko. B daleko. C."
+
+
+# ---------------------------------------------------------------- poprawki po testach Lab 4 (evaluate_lab4.py)
+def test_invented_km_limit_is_dropped():
+    # N3: „do 2 godzin jazdy” -> model dopisał max_km=120 i żaden tor nie był w zasięgu
+    agent, _ = make_agent(query(origin="Warszawa", max_km=120, max_hours=2), answer())
+    rep = agent.run(NavigatorInput(question="Które tory są do 2 godzin jazdy od Warszawy?", reference_date=TODAY))
+    assert rep.max_km is None and rep.max_hours == 2
+    assert any("nie mówi o kilometrach" in w for w in rep.warnings)
+    assert all((r.duration_min <= 120) == r.in_range for r in rep.routes)
+
+
+def test_invented_hours_limit_is_dropped():
+    agent, _ = make_agent(query(origin="Warszawa", max_km=300, max_hours=3), answer())
+    rep = agent.run(NavigatorInput(question="Tory do 300 km od Warszawy", reference_date=TODAY))
+    assert rep.max_km == 300 and rep.max_hours is None
+
+
+def test_origin_in_question():
+    assert origin_in_question("Łódź", "O której wyjechać z Łodzi na Tor Poznań?")
+    assert origin_in_question("Poznań", "Jak daleko z Poznania na Tor Poznań?")
+    assert not origin_in_question("Poznań", "Ile się jedzie na Tor Poznań?")      # N7
+    assert not origin_in_question("Łódź", "Ile się jedzie na Torze Łódź?")
+    assert not origin_in_question("Warszawa", "Jak daleko jest najbliższy tor?")
+
+
+def test_city_from_track_name_is_not_origin():
+    # N7: „Ile się jedzie na Tor Poznań?” -> model przyjął start „Poznań” (12 km)
+    maps = FakeMaps()
+    agent, _ = make_agent(query(origin="Poznań", track="Tor Poznań"), None, maps=maps)
+    rep = agent.run(NavigatorInput(question="Ile się jedzie na Tor Poznań?", reference_date=TODAY))
+    assert "skąd wyjeżdżasz" in rep.message and maps.calls == []
+    assert any("poza nazwą toru" in w for w in rep.warnings)
+
+
+def test_refusal_reason_gets_full_stop():
+    agent, _ = make_agent(query(in_scope=False, out_of_scope_reason="Poszukiwacz Terminów"), None)
+    rep = agent.run(NavigatorInput(question="Wyciągnij terminy z posta", reference_date=TODAY))
+    assert rep.message.startswith("Poszukiwacz Terminów. Jestem Nawigatorem")

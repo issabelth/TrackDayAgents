@@ -218,7 +218,9 @@ co pomijasz (np. „cenę oceni Strażnik Miejsc").
 - origin: miejsce startu (miasto, adres) przepisane z pytania, w mianowniku jeśli to proste
   („z Łodzi" -> „Łódź", „od Warszawy" -> „Warszawa"). null, gdy pytanie go nie podaje - nie zgaduj.
 - track: konkretny tor, o który pyta użytkownik, przepisany z pytania - TAKŻE gdy nie ma go na liście znanych
-  torów; kod sprawdzi, czy go zna. null, gdy pytanie dotyczy wszystkich torów („co jest najbliżej?").
+  torów; kod sprawdzi, czy go zna. Pytanie o dojazd na nieznany tor jest NADAL w zakresie, np.
+  „Jak daleko z Warszawy na Nürburgring?" -> in_scope=true, origin="Warszawa", track="Nürburgring".
+  null, gdy pytanie dotyczy wszystkich torów („co jest najbliżej?").
 - max_km: limit odległości tylko, gdy podany („do 300 km" -> 300). max_hours: limit czasu jazdy
   („do 3 godzin" -> 3, „półtorej godziny" -> 1.5).
 - Daty w formacie YYYY-MM-DD. NIE licz dni samodzielnie - przepisz je z podanego kalendarza:

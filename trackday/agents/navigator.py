@@ -90,6 +90,25 @@ def month_range(question: str, ref: date) -> tuple[date, date] | None:
     return first, last
 
 
+_KM_RX = re.compile(r"\bkm\b|kilometr|\d\s*km")
+_HOURS_RX = re.compile(r"godz|\d\s*h\b|minut|\bmin\b|poltor|kwadrans")
+_TRACK_WORDS = ("tor", "autodrom", "automotodrom")
+
+
+def origin_in_question(origin: str, question: str) -> bool:
+    """Czy miejsce startu podane przez model występuje w pytaniu - i to nie jako część nazwy toru.
+
+    Porównanie po 3 pierwszych literach bez polskich znaków, więc obejmuje odmianę („z Łodzi” -> „Łódź”).
+    Wystąpienie tuż po słowie „tor/torze/autodrom” to nazwa toru („na Torze Poznań”), nie miejsce startu.
+    """
+    stem = _fold(origin)[:3]
+    if not stem:
+        return False
+    words = _fold(question).split()
+    return any(w.startswith(stem) and not (i and words[i - 1].startswith(_TRACK_WORDS))
+               for i, w in enumerate(words))
+
+
 def dedupe_sentences(text: str) -> str:
     """Małe modele potrafią powtórzyć całe zdania - zostawia pierwsze wystąpienie każdego."""
     seen, out = set(), []
@@ -174,7 +193,10 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
             report.query = query
             if not query.in_scope:
                 report.in_scope = False
-                report.message = (query.out_of_scope_reason or "To pytanie nie dotyczy dojazdu na tor.") + \
+                reason = (query.out_of_scope_reason or "To pytanie nie dotyczy dojazdu na tor.").strip()
+                if not reason.endswith((".", "!", "?")):
+                    reason += "."  # model potrafi zwrócić samą nazwę agenta („Poszukiwacz Terminów”)
+                report.message = reason + \
                     " Jestem Nawigatorem - odpowiadam tylko na pytania o odległość i dojazd na tory."
                 self._step(report, "scope", "Pytanie poza zakresem roli - agent nie pobiera danych.", ok=False)
                 return
@@ -257,9 +279,19 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
                     report.warnings.append(f"Model podał daty {q.date_start} - {q.date_end}, a pytanie dotyczy "
                                            f"{first:%m.%Y} - przyjęto cały miesiąc.")
                 q = q.model_copy(update={"date_start": first.isoformat(), "date_end": last.isoformat()})
-        if q.in_scope and q.origin and _fold(q.origin)[:3] not in _fold(question):
+        if q.in_scope and q.max_km and not _KM_RX.search(_fold(question)):
+            # np. „do 2 godzin jazdy” -> model dopisał też 120 km (błąd z testu N3)
+            report.warnings.append(f"Model podał limit {q.max_km} km, choć pytanie nie mówi o kilometrach - pominięto.")
+            q = q.model_copy(update={"max_km": None})
+        if q.in_scope and q.max_hours and not _HOURS_RX.search(_fold(question)):
+            report.warnings.append(f"Model podał limit {q.max_hours} h, choć pytanie nie mówi o czasie jazdy - "
+                                   f"pominięto.")
+            q = q.model_copy(update={"max_hours": None})
+        if q.in_scope and q.origin and not origin_in_question(q.origin, question):
             # model „dopisał” miejsce startu, którego nie ma w pytaniu (np. Warszawę jako domyślną)
-            report.warnings.append(f"Model podał miejsce startu „{q.origin}”, którego nie ma w pytaniu - pominięto.")
+            # albo wziął miasto z nazwy toru („na Tor Poznań” -> start Poznań; błąd z testu N7)
+            report.warnings.append(f"Model podał miejsce startu „{q.origin}”, którego nie ma w pytaniu "
+                                   f"(poza nazwą toru) - pominięto.")
             q = q.model_copy(update={"origin": None, "missing": sorted(set(q.missing) | {"miejsce startu"})})
         elif q.origin:
             q = q.model_copy(update={"missing": [m for m in q.missing if "start" not in m.lower()]})
