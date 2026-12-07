@@ -10,7 +10,8 @@ Autor: Izabela Gańko
 
 ## Laboratorium 4 – Nawigator (skrót)
 
-Pełny opis: sprawozdanie [`docs/TrackDay_Agents_Lab4.html`](docs/TrackDay_Agents_Lab4.html) (role trzech agentów,
+Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab4_Izabela Gańko.pdf`](docs/meritorical%20docs/PAAI_Lab4_Izabela%20Gańko.pdf)
+(źródło: [`PAAI_Lab4_Izabela Gańko.html`](docs/meritorical%20docs/PAAI_Lab4_Izabela%20Gańko.html)) (role trzech agentów,
 schemat architektury – stan po Lab 4 i docelowy, wyniki testów, ograniczenia).
 
 - **Nowa strona:** `app_pages/nawigator.py` (menu „Agenci”, adres `/dojazd`) – pytanie albo formularz (miejsce startu,
@@ -32,7 +33,7 @@ schemat architektury – stan po Lab 4 i docelowy, wyniki testów, ograniczenia)
 ## Laboratorium 3 – Meteorolog (skrót)
 
 Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab3_Izabela Gańko.pdf`](docs/meritorical%20docs/PAAI_Lab3_Izabela%20Gańko.pdf)
-(źródło: [`docs/TrackDay_Agents_Lab3.html`](docs/TrackDay_Agents_Lab3.html)). Rozdziały 1–8 poniżej opisują Agenta 1 z Lab 2.
+(źródło: [`TrackDay_Agents_Lab3.html`](docs/meritorical%20docs/TrackDay_Agents_Lab3.html)). Rozdziały 1–8 poniżej opisują Agenta 1 z Lab 2.
 
 - **Wybór agenta:** `app.py` to nawigacja (`st.navigation`) z sekcją „Agenci” – strony
   `app_pages/poszukiwacz.py` (Agent 1, bez zmian funkcjonalnych) i `app_pages/meteorolog.py` (Agent 3).
