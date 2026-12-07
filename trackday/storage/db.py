@@ -290,6 +290,18 @@ class EventRepository:
                     "missing_since": datetime.fromisoformat(missing) if missing else None}))
         return out
 
+    def get_event(self, event_id: str) -> TrackDayEvent | None:
+        """Jeden termin po id (np. szczegóły terminu wskazanego przez Nawigatora)."""
+        with self._conn() as c:
+            row = c.execute("SELECT data, first_seen, last_seen, missing_since FROM events WHERE id = ?",
+                            (event_id,)).fetchone()
+        if not row:
+            return None
+        data, first, last, missing = row
+        return TrackDayEvent.model_validate_json(data).model_copy(update={
+            "first_seen": datetime.fromisoformat(first), "last_seen": datetime.fromisoformat(last),
+            "missing_since": datetime.fromisoformat(missing) if missing else None})
+
     def distinct(self, column: str) -> list[str]:
         if column not in ("track", "organizer"):
             raise ValueError("niedozwolona kolumna")

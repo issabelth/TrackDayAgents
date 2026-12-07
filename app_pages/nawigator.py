@@ -16,15 +16,53 @@ from trackday.agents.navigator import NavigatorAgent
 from trackday.agents.prompts import NAV_ANSWER_SYSTEM, NAV_PARSE_SYSTEM
 from trackday.config import get_settings
 from trackday.llm import create_llm, is_local
-from trackday.models import NavigationAnswer, NavigationQuery, NavigationReport, NavigatorInput
-from trackday.tools.geo import ATTRIBUTION, format_duration
-from trackday.ui_common import default_model_index, get_repo, model_options
+from trackday.models import EventRoute, NavigationAnswer, NavigationQuery, NavigationReport, NavigatorInput
+from trackday.tools.geo import ATTRIBUTION, departure_time, format_duration
+from trackday.ui_common import default_model_index, event_details, get_repo, model_options
 
 settings = get_settings()
 repo = get_repo(str(settings.db_path))
 
 NO_TRACK = "— wszystkie tory —"
 COLOR_START, COLOR_IN, COLOR_OUT = "#1E88E5", "#2E7D32", "#9E9E9E"
+DETAILS = ":material/info: Szczegóły"
+
+
+def open_event() -> None:
+    """Klik „Szczegóły” w tabeli terminów - zapamiętaj, który termin pokazać w oknie."""
+    click = st.session_state.get("nav_ev_click")
+    rows = st.session_state.get("nav_ev_ids", [])
+    if click is not None and 0 <= click.row < len(rows):
+        st.session_state["nav_ev_open"] = rows[click.row]
+
+
+@st.dialog("Szczegóły terminu", width="large")
+def event_dialog(ev: EventRoute, r: NavigationReport) -> None:
+    when = f"{ev.date_start:%d.%m.%Y}" + (f" - {ev.date_end:%d.%m.%Y}" if ev.date_end else "")
+    st.markdown(f"### {ev.track}")
+    st.caption(f"{when} · {ev.organizer}")
+    with st.container(border=True):
+        st.markdown(f"**Dojazd** z: {r.origin.name if r.origin else '-'}")
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Km drogą", f"{ev.road_km:.0f} km")
+        m2.metric("Czas jazdy", format_duration(ev.duration_min),
+                  help="OSRM - samochód, bez korków i bez przyczepy." if ev.method == "osrm"
+                  else "Szacunek z linii prostej - serwis tras nie odpowiedział.")
+        dep = departure_time(ev.date_start, r.arrive_by, ev.duration_min) if r.arrive_by else None
+        m3.metric(f"Wyjazd (na {r.arrive_by})" if dep else "Wyjazd", f"{dep:%d.%m %H:%M}" if dep else "-",
+                  help="Czas jazdy + 15 min przerwy co 2 h + 30 min zapasu." if dep
+                  else "Podaj godzinę przyjazdu w formularzu, by policzyć godzinę wyjazdu.")
+        route = next((x for x in r.routes if x.track == ev.track), None)
+        if r.origin and route:
+            st.link_button("Trasa na mapie (OpenStreetMap)", icon=":material/map:",
+                           url="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route="
+                               f"{r.origin.lat:.5f},{r.origin.lon:.5f};{route.lat:.5f},{route.lon:.5f}")
+    full = repo.get_event(ev.event_id)
+    if full:
+        with st.container(border=True):
+            event_details(full)
+    else:
+        st.warning("Tego terminu nie ma już w bazie Poszukiwacza Terminów - uruchom wyszukiwanie ponownie.")
 
 # ============================================================== SIDEBAR
 with st.sidebar:
@@ -158,15 +196,39 @@ with tab_check:
                              alt="Tory posortowane według czasu dojazdu z odległością drogową")
 
             if r.events:
-                st.markdown("**Terminy torowań w zasięgu** :gray[(z bazy Poszukiwacza Terminów)]")
+                st.markdown(f"**Terminy torowań w zasięgu ({len(r.events)})** :gray[(z bazy Poszukiwacza Terminów "
+                            f"- kliknij **Szczegóły**, by zobaczyć cenę, miejsca, zapisy i pogodę)]")
+                full = {e.event_id: repo.get_event(e.event_id) for e in r.events}
+
+                def price(eid: str) -> str | None:
+                    f = full.get(eid)
+                    return f"{f.price:g} {f.currency}" if f and f.price is not None else None
+
+                def seats(eid: str) -> str | None:
+                    f = full.get(eid)
+                    if not f:
+                        return None
+                    return str(f.seats_left) if f.seats_left is not None else f.availability_note
+
                 ev_df = pd.DataFrame([{
                     "Data": e.date_start, "Tor": e.track, "Wydarzenie": e.name, "Organizator": e.organizer,
-                    "Km": round(e.road_km), "Czas jazdy": format_duration(e.duration_min), "Link": e.url}
-                    for e in r.events])
+                    "Cena": price(e.event_id), "Wolne miejsca": seats(e.event_id),
+                    "Km": round(e.road_km), "Czas jazdy": format_duration(e.duration_min),
+                    "Link": e.url, "Szczegóły": DETAILS} for e in r.events])
+                st.session_state["nav_ev_ids"] = [e.event_id for e in r.events]
                 st.dataframe(ev_df, hide_index=True, width="stretch",
-                             column_config={"Data": st.column_config.DateColumn(format="DD.MM.YYYY"),
-                                            "Link": st.column_config.LinkColumn(display_text="otwórz")},
+                             column_config={
+                                 "Data": st.column_config.DateColumn(format="DD.MM.YYYY"),
+                                 "Link": st.column_config.LinkColumn(display_text="zapisy ↗"),
+                                 "Szczegóły": st.column_config.ButtonColumn(
+                                     "Szczegóły", type="tertiary", pinned=True, on_click=open_event,
+                                     key="nav_ev_click", help="Cena, miejsca, dojazd i przejście do Meteorologa"),
+                             },
                              alt="Terminy torowań na torach w zasięgu dojazdu")
+                wanted = st.session_state.pop("nav_ev_open", None)
+                match = next((e for e in r.events if e.event_id == wanted), None)
+                if match:
+                    event_dialog(match, r)
 
             if a and a.tips:
                 st.markdown("**Wskazówki:**\n" + "\n".join(f"- {t}" for t in a.tips))
