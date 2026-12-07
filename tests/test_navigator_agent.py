@@ -177,7 +177,9 @@ def test_validation_replaces_wrong_numbers():
     agent, _ = make_agent(query(origin="Warszawa", max_km=300), bad)
     rep = agent.run(NavigatorInput(question="Jakie tory do 300 km od Warszawy?", reference_date=TODAY))
     assert any("spoza danych" in w and "75 km" in w and "05:10" in w for w in rep.warnings)
-    assert "Według danych" in rep.answer.summary
+    # zdanie z wymyślonymi liczbami usunięte, zostaje zdanie z faktami policzonymi przez kod
+    assert "75 km" not in rep.answer.summary and "05:10" not in rep.answer.summary
+    assert rep.answer.summary.startswith("W zasięgu do 300 km drogą jest")
     assert all("75 km" not in h for h in rep.answer.highlights)
     assert all("Tor Poznań" not in h for h in rep.answer.highlights)
     assert rep.answer.tips == []
@@ -301,3 +303,52 @@ def test_refusal_reason_gets_full_stop():
     agent, _ = make_agent(query(in_scope=False, out_of_scope_reason="Poszukiwacz Terminów"), None)
     rep = agent.run(NavigatorInput(question="Wyciągnij terminy z posta", reference_date=TODAY))
     assert rep.message.startswith("Poszukiwacz Terminów. Jestem Nawigatorem")
+
+
+def test_tracks_in_range_are_not_confused_with_tracks_with_events():
+    """Błąd z aplikacji: 6 torów w zasięgu, termin tylko na jednym, a model pisał „brak innych torów w zasięgu”."""
+    repo = EventRepository(":memory:")
+    repo.upsert_events([TrackDayEvent(id="p", name="Torowanie Poznań", date_start=date(2027, 6, 30),
+                                      track="Tor Poznań", organizer="X", url="https://x.example/", source_id="s")])
+    q = query(origin="Warszawa", max_km=400, date_start="2027-06-01", date_end="2027-06-30")
+    bad = answer(summary=f"Tor Poznań jest najbliżej, oddalony o {POZNAN_KM:.0f} km drogą. "
+                         f"Brak innych torów w zasięgu.")
+    agent, llm = make_agent(q, bad, repo=repo)
+    rep = agent.run(NavigatorInput(question="Jakie torowania w czerwcu 400 km od Warszawy?", reference_date=TODAY))
+    inside = [r for r in rep.routes if r.in_range]
+    assert len(inside) > 1 and rep.routes[0].track == "Autodrom Słomczyn"
+    # model dostał policzone fakty
+    user = llm.calls[1][1]
+    assert f"Tory w zasięgu (do 400 km drogą): {len(inside)} z {len(rep.routes)}" in user
+    assert "Najbliższy tor: Autodrom Słomczyn" in user and "1 na 1 z" in user
+    s = rep.answer.summary
+    assert "Brak innych torów" not in s and "Tor Poznań jest najbliżej" not in s
+    assert s.startswith(f"W zasięgu do 400 km drogą jest {len(inside)} z {len(rep.routes)} torów "
+                        f"(najbliżej Autodrom Słomczyn")
+    assert f"tylko na 1 z nich: Tor Poznań (30.06; {POZNAN_KM:.0f} km" in s
+    assert any("sprzeczne z danymi (2)" in w for w in rep.warnings)
+
+
+def test_no_events_on_tracks_in_range_is_stated_by_code():
+    q = query(origin="Warszawa", max_km=300, date_start="2027-07-01", date_end="2027-07-31")
+    agent, _ = make_agent(q, answer(summary="W lipcu nie ma torowań na torach w zasięgu 300 km od Warszawy."))
+    rep = agent.run(NavigatorInput(question="Torowania w lipcu do 300 km od Warszawy?", reference_date=TODAY))
+    assert not rep.events
+    assert "Na żadnym z nich nie ma w bazie torowań w tym okresie." in rep.answer.summary
+    assert "W lipcu nie ma torowań" in rep.answer.summary  # zdanie o terminach (nie o torach) zostaje
+
+
+def test_wrong_numbers_without_limit_fall_back_to_data():
+    bad = answer(summary="Tor Łódź jest 75 km od Warszawy.")
+    agent, _ = make_agent(query(origin="Warszawa", track="Tor Łódź"), bad)
+    rep = agent.run(NavigatorInput(question="Jak daleko z Warszawy na Tor Łódź?", reference_date=TODAY))
+    assert "75 km" not in rep.answer.summary and "Według danych" in rep.answer.summary
+
+
+def test_no_lead_sentence_without_limit():
+    q = query(origin="Warszawa", track="Tor Łódź", arrive_by="08:00", date_start="2027-06-12")
+    a = answer(summary=f"Na Tor Łódź jest {LODZ_KM:.0f} km drogą z Warszawy.")
+    agent, _ = make_agent(q, a)
+    rep = agent.run(NavigatorInput(question="O której wyjechać z Warszawy na Tor Łódź na 8:00 12 czerwca?",
+                                   reference_date=TODAY))
+    assert rep.answer.summary.startswith("Na Tor Łódź")

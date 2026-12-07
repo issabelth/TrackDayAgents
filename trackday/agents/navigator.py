@@ -398,6 +398,7 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
             origin=f"{report.origin.name} ({report.origin.lat:.4f}, {report.origin.lon:.4f})",
             limits=self._limit_text(report), dates=self._dates_text(report), arrive_by=report.arrive_by or "-",
             question=question or "(brak - pytanie z formularza)",
+            facts=self._facts(report),
             routes="\n".join(route_line(r, ref_day) for r in routes) or "(brak torów)",
             events="\n".join(ev_lines) or "(brak terminów w bazie)")
         try:
@@ -433,13 +434,22 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
         summary = dedupe_sentences(a.summary.strip())
         if summary != a.summary.strip():
             issues.append("Usunięto powtórzone zdania z odpowiedzi modelu.")
+        summary, dropped = self._drop_false_claims(report, summary)
+        if dropped:
+            issues.append(f"Usunięto zdania sprzeczne z danymi ({dropped}): liczba torów w zasięgu "
+                          f"albo najbliższy tor.")
         wrong = bad_km(summary)
         wrong_hm = bad_hm(summary)
+        lead = self._lead(report)
         if wrong or wrong_hm:
-            issues.append("Odpowiedź modelu zawierała liczby spoza danych ("
-                          + ", ".join([f"{v:.0f} km" for v in wrong] + wrong_hm) + ") - dopisano dane z narzędzi.")
-            summary = (summary + " " if summary else "") + "Według danych: " + self._data_summary(report)
-        elif len(summary) < 40:
+            # zdania z wymyślonymi liczbami usuwamy (a nie tylko oznaczamy)
+            summary = " ".join(s for s in re.split(r"(?<=[.!?])\s+", summary)
+                               if not bad_km(s) and not bad_hm(s)).strip()
+            issues.append("Usunięto zdania z liczbami spoza danych ("
+                          + ", ".join([f"{v:.0f} km" for v in wrong] + wrong_hm) + ").")
+            if len(summary) < 40 and not lead:
+                summary = (summary + " " if summary else "") + "Według danych: " + self._data_summary(report)
+        elif len(summary) < 40 and not lead:
             summary = (summary + " - " if summary else "") + self._data_summary(report)
             issues.append("Odpowiedź modelu była zbyt krótka - uzupełniono ją danymi.")
 
@@ -455,9 +465,85 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
         tips = [t for t in a.tips if not bad_km(t) and not bad_hm(t)]
         if len(tips) < len(a.tips):
             issues.append("Usunięto wskazówki z liczbami spoza danych.")
+        if lead:
+            summary = lead + (" " + summary if summary else "")
         report.warnings.extend(issues)
         self._step(report, "validate", f"{len(issues)} uwag do odpowiedzi modelu.", ok=not issues)
         return a.model_copy(update={"summary": summary, "highlights": highlights, "tips": tips})
+
+    @staticmethod
+    def _drop_false_claims(report: NavigationReport, text: str) -> tuple[str, int]:
+        """Usuwa zdania sprzeczne z danymi: „brak (innych) torów w zasięgu” albo zły „najbliższy” tor.
+
+        Małe modele mylą „tory w zasięgu” z „torami, na których są terminy”.
+        """
+        inside = [r for r in report.routes if r.in_range]
+        nearest = _fold(report.routes[0].track) if report.routes else ""
+        names = [_fold(r.track) for r in report.routes]
+        out, dropped = [], 0
+        for sent in re.split(r"(?<=[.!?])\s+", text):
+            f = _fold(sent)
+            no_tracks = bool(re.search(r"\b(brak|zaden|zadnych|nie ma)\b[^.]*\btor(y|ow|u)?\b", f))
+            others = bool(re.search(r"\b(innych|inne|innego)\b", f))
+            false_count = no_tracks and (len(inside) > 1 if others else bool(inside))
+            false_count = false_count or (bool(re.search(r"\bjedyny\b[^.]*\btor", f)) and len(inside) > 1)
+            false_nearest = ("najbliz" in f and "termin" not in f and bool(nearest) and nearest not in f
+                             and any(n in f for n in names))
+            if false_count or false_nearest:
+                dropped += 1
+                continue
+            out.append(sent)
+        return " ".join(out).strip(), dropped
+
+    @staticmethod
+    def _events_on(report: NavigationReport) -> list[tuple[str, int]]:
+        """Tory w zasięgu, na których są terminy, z liczbą terminów (kolejność jak w liście terminów)."""
+        counts: dict[str, int] = {}
+        for e in report.events:
+            counts[e.track] = counts.get(e.track, 0) + 1
+        return list(counts.items())
+
+    def _facts(self, report: NavigationReport) -> str:
+        """Liczby dla modelu - żeby nie mylił torów w zasięgu z torami, na których są terminy."""
+        inside = [r for r in report.routes if r.in_range]
+        lines = [f"- Tory w zasięgu ({self._limit_text(report)}): {len(inside)} z {len(report.routes)}"
+                 + (": " + ", ".join(r.track for r in inside) if inside else "")]
+        if report.routes:
+            r = report.routes[0]
+            lines.append(f"- Najbliższy tor: {r.track} - {r.road_km:.0f} km, {geo.format_duration(r.duration_min)}")
+        on = self._events_on(report)
+        lines.append(f"- Terminy w bazie ({self._dates_text(report)}): {len(report.events)} na {len(on)} z "
+                     f"{len(inside)} torów w zasięgu" + (": " + ", ".join(f"{t} ({n})" for t, n in on) if on else ""))
+        return "\n".join(lines)
+
+    def _lead(self, report: NavigationReport) -> str:
+        """Pierwsze zdanie odpowiedzi z faktami liczonymi przez kod - przy pytaniu z limitem dojazdu."""
+        if not report.routes or not (report.max_km or report.max_hours):
+            return ""
+        inside = [r for r in report.routes if r.in_range]
+        near = report.routes[0]
+        near_txt = f"{near.track} - {near.road_km:.0f} km, {geo.format_duration(near.duration_min)}"
+        limit = self._limit_text(report)
+        if not inside:
+            return f"Żaden z {len(report.routes)} torów nie mieści się w limicie {limit}; najbliżej jest {near_txt}."
+        text = f"W zasięgu {limit} jest {len(inside)} z {len(report.routes)} torów (najbliżej {near_txt})."
+        on = self._events_on(report)
+        period = "w tym okresie" if report.date_start else "w nadchodzących terminach"
+        if not on:
+            text += f" Na żadnym z nich nie ma w bazie torowań {period}."
+        else:
+            by_track = {r.track: r for r in inside}
+            items = []
+            for t, n in on[:3]:
+                r = by_track.get(t)
+                days = ", ".join(f"{e.date_start:%d.%m}" for e in report.events if e.track == t)
+                items.append(f"{t} ({days}" + (f"; {r.road_km:.0f} km, {geo.format_duration(r.duration_min)}"
+                                               if r else "") + ")")
+            more = f" i {len(on) - 3} kolejnych" if len(on) > 3 else ""
+            text += (f" Torowania {period} są w bazie " + (f"tylko na {len(on)} z nich: " if len(on) < len(inside)
+                                                           else f"na {len(on)} z nich: ")
+                     + ", ".join(items) + more + ".")
+        return text
 
     # ------------------------------------------------------------ teksty z danych
     @staticmethod
