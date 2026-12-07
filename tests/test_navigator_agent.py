@@ -1,0 +1,263 @@
+"""Agent 2 (Nawigator) z atrapą modelu (FakeLLM) i atrapami Nominatim / OSRM - bez kosztów i bez sieci.
+
+Sprawdzają: interpretację pytania, rozdzielenie ról, brakujące dane, geokodowanie, filtr zasięgu,
+terminy z bazy Agenta 1, godzinę wyjazdu oraz walidację odpowiedzi modelu względem danych.
+"""
+
+from datetime import date, datetime
+
+from trackday.agents.navigator import NavigatorAgent, dedupe_sentences, month_calendar, month_range
+from trackday.agents.prompts import NAV_PARSE_SYSTEM
+from trackday.llm import FakeLLM, LLMError
+from trackday.models import NavigationAnswer, NavigationQuery, NavigatorInput, TrackDayEvent
+from trackday.storage.db import EventRepository
+from trackday.tools import geo
+
+TODAY = date(2027, 5, 20)
+WARSZAWA = {"lat": "52.2297", "lon": "21.0122", "display_name": "Warszawa, Polska"}
+
+
+# ---------------------------------------------------------------- atrapy Nominatim / OSRM
+class FakeMaps:
+    """Nominatim zna tylko Warszawę; OSRM: km drogą = linia prosta × 1,2, średnio 90 km/h."""
+
+    def __init__(self, osrm_down: bool = False):
+        self.osrm_down = osrm_down
+        self.calls: list[str] = []
+
+    def __call__(self, url: str, params: dict) -> object:
+        self.calls.append(url)
+        if url.startswith(geo.NOMINATIM_URL):
+            return [WARSZAWA] if "warszaw" in params["q"].lower() else []
+        if url.startswith(geo.OSRM_TABLE_URL):
+            if self.osrm_down:
+                raise geo.GeoError("OSRM niedostępny")
+            pts = [tuple(map(float, p.split(","))) for p in url[len(geo.OSRM_TABLE_URL):].split(";")]
+            (lon0, lat0), rest = pts[0], pts[1:]
+            km = [geo.haversine_km(lat0, lon0, lat, lon) * 1.2 for lon, lat in rest]
+            return {"code": "Ok", "distances": [[0] + [k * 1000 for k in km]],
+                    "durations": [[0] + [k / 90 * 3600 for k in km]]}
+        raise AssertionError(url)
+
+
+def road_km(track_lat: float, track_lon: float) -> float:
+    return geo.haversine_km(52.2297, 21.0122, track_lat, track_lon) * 1.2
+
+
+SLOMCZYN_KM = road_km(51.9445, 21.1167)      # ~40 km
+LODZ_KM = road_km(51.7085, 19.5146)          # ~140 km
+POZNAN_KM = road_km(52.4176, 16.8089)        # ~345 km
+
+
+# ---------------------------------------------------------------- atrapa modelu
+def query(**kw) -> NavigationQuery:
+    base = dict(in_scope=True, out_of_scope_reason=None, origin=None, track=None, max_km=None, max_hours=None,
+                date_start=None, date_end=None, arrive_by=None, missing=[], notes=None,
+                suspicious_instructions=False)
+    return NavigationQuery(**(base | kw))
+
+
+def answer(summary: str | None = None, highlights: list[str] | None = None, tips: list[str] | None = None):
+    return NavigationAnswer(
+        summary=summary or (f"Z Warszawy w zasięgu są Autodrom Słomczyn ({SLOMCZYN_KM:.0f} km) i Tor Łódź "
+                            f"({LODZ_KM:.0f} km). Tor Poznań jest poza limitem."),
+        highlights=highlights if highlights is not None else [f"Autodrom Słomczyn - {SLOMCZYN_KM:.0f} km"],
+        tips=tips if tips is not None else ["Zaplanuj przerwę co 2 godziny."], warnings=[])
+
+
+def responder(q: NavigationQuery | None = None, a: NavigationAnswer | None = None):
+    def respond(system: str, user: str):
+        if system == NAV_PARSE_SYSTEM:
+            assert q is not None, "agent nie powinien interpretować pustego pytania"
+            return q
+        assert a is not None, "agent nie powinien prosić modelu o odpowiedź"
+        return a
+    return respond
+
+
+def make_repo() -> EventRepository:
+    repo = EventRepository(":memory:")
+    def ev(i, track, day):
+        return TrackDayEvent(id=i, name=f"Torowanie {track}", date_start=day, track=track, organizer="X",
+                             url="https://x.example/", source_id="s")
+    repo.upsert_events([ev("a", "Tor Łódź", date(2027, 6, 12)), ev("b", "Autodrom Słomczyn", date(2027, 6, 20)),
+                        ev("c", "Tor Poznań", date(2027, 6, 14)), ev("d", "Tor Łódź", date(2027, 8, 2))])
+    return repo
+
+
+def make_agent(q=None, a=None, repo=None, maps=None):
+    llm = FakeLLM(responder(q, a))
+    agent = NavigatorAgent(llm, repository=repo if repo is not None else make_repo(), http_get=maps or FakeMaps(),
+                           throttle=lambda: None)
+    return agent, llm
+
+
+# ---------------------------------------------------------------- testy
+def test_month_calendar():
+    cal = month_calendar(date(2027, 1, 15), 3)
+    assert cal == ("styczeń 2027: 2027-01-01 - 2027-01-31; luty 2027: 2027-02-01 - 2027-02-28; "
+                   "marzec 2027: 2027-03-01 - 2027-03-31")
+
+
+def test_tracks_in_range_with_events_in_june():
+    q = query(origin="Warszawa", max_km=300, date_start="2027-06-01", date_end="2027-06-30")
+    agent, llm = make_agent(q, answer())
+    rep = agent.run(NavigatorInput(question="Torowania w czerwcu do 300 km od Warszawy?", reference_date=TODAY))
+    assert rep.message is None and rep.origin and rep.origin.source == "nominatim"
+    inside = {r.track for r in rep.routes if r.in_range}
+    assert {"Autodrom Słomczyn", "Tor Łódź"} <= inside and "Tor Poznań" not in inside
+    assert rep.routes[0].track == "Autodrom Słomczyn"  # sortowanie wg czasu jazdy
+    # terminy tylko na torach w zasięgu i tylko z czerwca (bez Poznania i bez sierpnia)
+    assert [(e.track, e.date_start.day) for e in rep.events] == [("Tor Łódź", 12), ("Autodrom Słomczyn", 20)]
+    # model dostał dane wyliczone przez kod
+    user = llm.calls[1][1]
+    assert "Autodrom Słomczyn" in user and "W ZASIĘGU" in user and "poza limitem" in user
+    assert "Torowanie Tor Łódź" in user and "do 300 km drogą" in user
+    assert rep.answer and not any("spoza danych" in w for w in rep.warnings)
+
+
+def test_out_of_scope_weather_question():
+    q = query(in_scope=False, out_of_scope_reason="Pytanie o pogodę - to zadanie Meteorologa.")
+    maps = FakeMaps()
+    agent, llm = make_agent(q, None, maps=maps)
+    rep = agent.run(NavigatorInput(question="Czy w sobotę będzie padać na Torze Poznań?", reference_date=TODAY))
+    assert not rep.in_scope and "Meteorolog" in rep.message and "Nawigatorem" in rep.message
+    assert maps.calls == [] and len(llm.calls) == 1
+
+
+def test_missing_origin_asks_for_it():
+    maps = FakeMaps()
+    agent, llm = make_agent(query(track="Tor Poznań", missing=["miejsce startu"]), None, maps=maps)
+    rep = agent.run(NavigatorInput(question="Ile się jedzie na Tor Poznań?", reference_date=TODAY))
+    assert "skąd wyjeżdżasz" in rep.message and maps.calls == [] and rep.answer is None
+
+
+def test_invented_origin_is_dropped():
+    agent, _ = make_agent(query(origin="Warszawa"), None)
+    rep = agent.run(NavigatorInput(question="Jak daleko jest najbliższy tor?", reference_date=TODAY))
+    assert "skąd wyjeżdżasz" in rep.message
+    assert any("nie ma w pytaniu" in w for w in rep.warnings)
+
+
+def test_origin_in_inflected_form_is_kept():
+    agent, _ = make_agent(query(origin="Warszawa"), answer())
+    rep = agent.run(NavigatorInput(question="Co jest najbliżej od Warszawy?", reference_date=TODAY))
+    assert rep.origin is not None and rep.message is None
+
+
+def test_unknown_track():
+    agent, _ = make_agent(query(origin="Warszawa", track="Nürburgring"), None)
+    rep = agent.run(NavigatorInput(question="Jak daleko z Warszawy na Nürburgring?", reference_date=TODAY))
+    assert "Nie znam toru" in rep.message and rep.routes == []
+
+
+def test_origin_not_found():
+    agent, _ = make_agent(query(origin="Xyzzyqq"), None)
+    rep = agent.run(NavigatorInput(question="Jak daleko z Xyzzyqq na Tor Łódź?", reference_date=TODAY))
+    assert "Nie znalazłem miejsca" in rep.message
+
+
+def test_departure_for_target_track_on_event_day():
+    a = answer(summary="Na Tor Łódź jest ok. 140 km - by zdążyć na 08:00, wyjedź z Warszawy odpowiednio wcześnie.",
+               highlights=[], tips=[])
+    agent, _ = make_agent(query(origin="Warszawa", track="Tor Łódź", arrive_by="8:00"), a)
+    rep = agent.run(NavigatorInput(question="O której wyjechać z Warszawy, żeby być na Torze Łódź na 8:00?",
+                                   reference_date=TODAY))
+    assert rep.arrive_by == "08:00" and [r.track for r in rep.routes] == ["Tor Łódź"]
+    r = rep.routes[0]
+    assert r.departure == geo.departure_time(date(2027, 6, 12), "08:00", r.duration_min)  # pierwszy termin
+    # pusta lista modelu -> lista z danych
+    assert rep.answer.highlights and "Tor Łódź" in rep.answer.highlights[0]
+
+
+def test_validation_replaces_wrong_numbers():
+    bad = answer(summary="Tor Łódź jest 75 km od Warszawy, wyjedź o 05:10 i będziesz na czas na miejscu.",
+                 highlights=["Tor Łódź - 75 km", "Tor Poznań - 345 km"], tips=["Jedź 75 km bez przerwy."])
+    agent, _ = make_agent(query(origin="Warszawa", max_km=300), bad)
+    rep = agent.run(NavigatorInput(question="Jakie tory do 300 km od Warszawy?", reference_date=TODAY))
+    assert any("spoza danych" in w and "75 km" in w and "05:10" in w for w in rep.warnings)
+    assert "Według danych" in rep.answer.summary
+    assert all("75 km" not in h for h in rep.answer.highlights)
+    assert all("Tor Poznań" not in h for h in rep.answer.highlights)
+    assert rep.answer.tips == []
+
+
+def test_osrm_down_uses_estimate():
+    agent, _ = make_agent(query(origin="Warszawa"), answer(highlights=[], tips=[]), maps=FakeMaps(osrm_down=True))
+    rep = agent.run(NavigatorInput(question="Jak daleko z Warszawy są tory?", reference_date=TODAY))
+    assert rep.routes and all(r.method == "szacunek" for r in rep.routes)
+    assert any("oszacowano" in w for w in rep.warnings)
+
+
+def test_form_without_question_skips_interpretation():
+    agent, llm = make_agent(None, answer())
+    rep = agent.run(NavigatorInput(origin_lat=52.2297, origin_lon=21.0122, max_hours=1.0, reference_date=TODAY))
+    assert rep.origin.source == "wspolrzedne"
+    assert {r.track for r in rep.routes if r.in_range} == {"Autodrom Słomczyn"}
+    assert len(llm.calls) == 1 and llm.calls[0][0] != NAV_PARSE_SYSTEM
+
+
+def test_invented_dates_are_dropped():
+    q = query(origin="Warszawa", date_start="2027-05-21", date_end="2027-05-21")
+    agent, _ = make_agent(q, answer())
+    rep = agent.run(NavigatorInput(question="Jakie tory są blisko Warszawy?", reference_date=TODAY))
+    assert rep.date_start is None and any("pominięto je" in w for w in rep.warnings)
+    assert len(rep.events) == 4  # wszystkie nadchodzące terminy (bez limitu odległości)
+
+
+def test_geocode_cached_in_repository():
+    repo, maps = make_repo(), FakeMaps()
+    for _ in range(2):
+        agent, _ = make_agent(query(origin="Warszawa"), answer(), repo=repo, maps=maps)
+        agent.run(NavigatorInput(question="Co blisko Warszawy?", reference_date=TODAY))
+    assert sum(u.startswith(geo.NOMINATIM_URL) for u in maps.calls) == 1
+
+
+def test_llm_error_on_answer_keeps_data():
+    def respond(system, user):
+        if system == NAV_PARSE_SYSTEM:
+            return query(origin="Warszawa")
+        raise LLMError("Ollama nie odpowiada.")
+    agent = NavigatorAgent(FakeLLM(respond), repository=make_repo(), http_get=FakeMaps(), throttle=lambda: None)
+    rep = agent.run(NavigatorInput(question="Co blisko Warszawy?", reference_date=TODAY))
+    assert rep.routes and rep.answer is None and "model nie przygotował odpowiedzi" in rep.message
+
+
+def test_month_range_nearest_future_month():
+    assert month_range("Co w czerwcu?", date(2026, 12, 7)) == (date(2027, 6, 1), date(2027, 6, 30))
+    assert month_range("Torowania w grudniu", date(2026, 12, 7)) == (date(2026, 12, 1), date(2026, 12, 31))
+    assert month_range("lipiec 2028, do 200 km", date(2026, 12, 7)) == (date(2028, 7, 1), date(2028, 7, 31))
+    assert month_range("Jak daleko z Warszawy?", date(2026, 12, 7)) is None
+    assert month_range("w maju albo w czerwcu", date(2026, 12, 7)) is None  # dwa miesiące - decyduje model
+
+
+def test_wrong_month_from_model_is_corrected():
+    # błąd z testu na żywo: „w czerwcu” w grudniu -> model przepisał grudzień z kalendarza
+    q = query(origin="Warszawa", max_km=300, date_start="2026-12-01", date_end="2026-12-31")
+    agent, _ = make_agent(q, answer())
+    rep = agent.run(NavigatorInput(question="Jakie torowania w czerwcu do 300 km od Warszawy?",
+                                   reference_date=date(2026, 12, 7)))
+    assert (rep.date_start, rep.date_end) == (date(2027, 6, 1), date(2027, 6, 30))
+    assert any("przyjęto cały miesiąc" in w for w in rep.warnings)
+    assert {e.track for e in rep.events} == {"Tor Łódź", "Autodrom Słomczyn"}
+
+
+def test_specific_day_in_month_is_kept():
+    q = query(origin="Warszawa", date_start="2027-06-12", date_end="2027-06-12")
+    agent, _ = make_agent(q, answer())
+    rep = agent.run(NavigatorInput(question="Co jest 12 czerwca blisko Warszawy?", reference_date=TODAY))
+    assert rep.date_start == rep.date_end == date(2027, 6, 12)
+
+
+def test_origin_inflected_polish_city_is_kept():
+    # błąd z testu na żywo: „z Łodzi” -> origin „Łódź” był odrzucany
+    agent, _ = make_agent(query(origin="Łódź", missing=["miejsce startu"]), None)
+    rep = agent.run(NavigatorInput(question="O której wyjechać z Łodzi, żeby być na Torze Poznań na 8:00?",
+                                   reference_date=TODAY))
+    assert not any("nie ma w pytaniu" in w for w in rep.warnings)
+    assert "miejsce startu" not in rep.query.missing
+    assert "Nie znalazłem miejsca „Łódź”" in rep.message  # atrapa Nominatim zna tylko Warszawę
+
+
+def test_dedupe_sentences():
+    assert dedupe_sentences("A jest blisko. B daleko. A jest blisko. C.") == "A jest blisko. B daleko. C."
