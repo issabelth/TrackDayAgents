@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date
 
 import pandas as pd
+import pydeck as pdk
 import streamlit as st
 
 from trackday.agents.navigator import NavigatorAgent
@@ -24,7 +25,39 @@ settings = get_settings()
 repo = get_repo(str(settings.db_path))
 
 NO_TRACK = "— wszystkie tory —"
-COLOR_START, COLOR_IN, COLOR_OUT = "#1E88E5", "#2E7D32", "#9E9E9E"
+COLOR_START, COLOR_IN, COLOR_OUT = [30, 136, 229], [46, 125, 50], [158, 158, 158]  # RGB dla pydeck
+
+
+def route_map(r: NavigationReport) -> pdk.Deck:
+    """Mapa startu i torów; po najechaniu na punkt - nazwa toru i dojazd z miejsca startu."""
+    start = r.origin.name.split(",")[0] if r.origin else None
+    pts = []
+    if r.origin:
+        pts.append({"lat": r.origin.lat, "lon": r.origin.lon, "color": COLOR_START, "radius": 6000,
+                    "name": f"Start: {start}", "dist": r.origin.name, "status": "miejsce startu"})
+    for x in r.routes:
+        # wartości pól deck.gl wstawia jako tekst (bez HTML) - każda linia dymka to osobne pole
+        status = ["w zasięgu" if x.in_range else "poza limitem"]
+        if x.departure:
+            status.append(f"wyjazd {x.departure:%d.%m %H:%M}")
+        if x.events:
+            status.append(f"terminów: {x.events}")
+        pts.append({"lat": x.lat, "lon": x.lon, "color": COLOR_IN if x.in_range else COLOR_OUT, "radius": 4000,
+                    "name": x.track + (f" ({x.country})" if x.country else ""),
+                    "dist": f"{x.road_km:.0f} km drogą · {format_duration(x.duration_min)} jazdy"
+                            + (" (szacunek)" if x.method != "osrm" else "") + (f" z: {start}" if start else ""),
+                    "status": " · ".join(status)})
+    df = pd.DataFrame(pts)
+    view = pdk.data_utils.compute_view(df[["lon", "lat"]].values.tolist(), view_proportion=1)
+    view.zoom = max(3, min(view.zoom - 1, 11))  # oddalenie, by punkty z brzegu nie były ucięte
+    layer = pdk.Layer("ScatterplotLayer", df, id="tory", get_position=["lon", "lat"], get_fill_color="color",
+                      get_radius="radius", radius_min_pixels=5, radius_max_pixels=14, stroked=True,
+                      get_line_color=[255, 255, 255], line_width_min_pixels=1, pickable=True)
+    # podkład jak w st.map: jasny lub ciemny zgodnie z motywem aplikacji
+    style = "dark" if st.context.theme.type == "dark" else "light"
+    return pdk.Deck(layers=[layer], initial_view_state=view, map_provider="carto", map_style=style,
+                    tooltip={"html": "<b>{name}</b><br/>{dist}<br/>{status}",
+                             "style": {"fontSize": "13px", "padding": "6px 8px"}})
 DETAILS = ":material/info: Szczegóły"
 
 
@@ -178,13 +211,10 @@ with tab_check:
 
             col_map, col_table = st.columns([2, 3])
             with col_map:
-                pts = [{"lat": r.origin.lat, "lon": r.origin.lon, "color": COLOR_START, "size": 6000}] if r.origin \
-                    else []
-                pts += [{"lat": x.lat, "lon": x.lon, "color": COLOR_IN if x.in_range else COLOR_OUT, "size": 4000}
-                        for x in r.routes]
-                st.map(pd.DataFrame(pts), color="color", size="size",
-                       alt="Miejsce startu (niebieski) i tory: w zasięgu na zielono, poza limitem na szaro")
-                st.caption(":blue[●] start · :green[●] w zasięgu · :gray[●] poza limitem")
+                st.pydeck_chart(route_map(r), height=430,
+                                alt="Miejsce startu (niebieski) i tory: w zasięgu na zielono, poza limitem na szaro")
+                st.caption(":blue[●] start · :green[●] w zasięgu · :gray[●] poza limitem · najedź na punkt, "
+                           "by zobaczyć tor i dojazd")
             with col_table:
                 routes_df = pd.DataFrame([{
                     "Tor": x.track, "Kraj": x.country, "Km drogą": round(x.road_km),
