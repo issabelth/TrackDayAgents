@@ -1,0 +1,215 @@
+"""Strona Agenta 2 - Nawigator (Location Agent).
+
+Część aplikacji TrackDayAgents (uruchomienie: streamlit run app.py). Logika agenta: trackday/agents/navigator.py.
+Agent działa niezależnie od pozostałych - ze wspólnej bazy bierze tylko listę torów i terminy zebrane wcześniej
+przez Poszukiwacza Terminów.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pandas as pd
+import streamlit as st
+
+from trackday.agents.navigator import NavigatorAgent
+from trackday.agents.prompts import NAV_ANSWER_SYSTEM, NAV_PARSE_SYSTEM
+from trackday.config import get_settings
+from trackday.llm import create_llm, is_local
+from trackday.models import NavigationAnswer, NavigationQuery, NavigationReport, NavigatorInput
+from trackday.tools.geo import ATTRIBUTION, format_duration
+from trackday.ui_common import default_model_index, get_repo, model_options
+
+settings = get_settings()
+repo = get_repo(str(settings.db_path))
+
+NO_TRACK = "— wszystkie tory —"
+COLOR_START, COLOR_IN, COLOR_OUT = "#1E88E5", "#2E7D32", "#9E9E9E"
+
+# ============================================================== SIDEBAR
+with st.sidebar:
+    st.header(":material/route: Nawigator", divider="blue")
+    st.caption("Agent 2 · odległość i dojazd na tory")
+    models = model_options(settings.ollama_url)
+    model_ids = list(models)
+    model = st.selectbox("Model językowy", model_ids, format_func=models.get, key="nav_model",
+                         index=default_model_index(model_ids, settings),
+                         help="Ten sam wybór modeli co u pozostałych agentów. Modele lokalne (Ollama) są "
+                              "darmowe; Claude wymaga klucza API.")
+    api_key = settings.api_key or st.text_input("ANTHROPIC_API_KEY (tylko dla modeli Claude)", type="password",
+                                                key="nav_api_key", help="Klucz nie jest zapisywany.")
+    ref_date = st.date_input("Data referencyjna („dziś”)", value=date.today(), key="nav_ref_date",
+                             help="Względem niej agent rozumie „w czerwcu”, „w sobotę” i wybiera nadchodzące terminy.")
+    st.caption(ATTRIBUTION)
+
+# ============================================================== FORMULARZ
+st.title("Dojazd na tor")
+st.caption(":blue-badge[:material/route: Agent 2 · Nawigator] Jak daleko są tory, ile się jedzie, o której wyjechać "
+           "i które torowania są w zasięgu dojazdu.")
+
+tab_check, tab_about = st.tabs(["Sprawdź dojazd", "O agencie"])
+tracks = [t.name for t in repo.list_tracks()]
+
+with tab_check:
+    with st.form("navigation"):
+        question = st.text_area(
+            "Pytanie", key="nav_question", height=80,
+            placeholder="np. Jakie torowania w czerwcu do 300 km od Warszawy?  ·  O której wyjechać z Łodzi, "
+                        "żeby być na Torze Poznań na 8:00?",
+            help="Agent sam odczyta miejsce startu, tor, limit odległości, daty i godzinę przyjazdu. "
+                 "Możesz też zostawić puste i wypełnić pola poniżej.")
+        st.caption("…albo wypełnij pola (mają pierwszeństwo przed pytaniem):")
+        c1, c2, c3 = st.columns([3, 2, 1])
+        origin = c1.text_input("Miejsce startu", key="nav_origin", placeholder="miasto, adres albo „52.23, 21.01”")
+        track = c2.selectbox("Tor", [NO_TRACK] + tracks, key="nav_track")
+        arrive = c3.time_input("Przyjazd na", value=None, key="nav_arrive", step=900,
+                               help="Godzina, na którą chcesz być na torze - agent poda godzinę wyjazdu.")
+        c4, c5, c6, c7 = st.columns(4)
+        max_km = c4.number_input("Maks. km drogą", min_value=1, value=None, step=50, key="nav_max_km")
+        max_h = c5.number_input("Maks. godzin jazdy", min_value=0.5, value=None, step=0.5, key="nav_max_h")
+        d_from = c6.date_input("Terminy od", value=None, key="nav_from", format="DD.MM.YYYY")
+        d_to = c7.date_input("Terminy do", value=None, key="nav_to", format="DD.MM.YYYY")
+        submitted = st.form_submit_button("Sprawdź dojazd", type="primary", icon=":material/route:")
+
+    if submitted:
+        data = NavigatorInput(question=question or "", reference_date=ref_date, origin=origin.strip() or None,
+                              track=None if track == NO_TRACK else track, max_km=max_km, max_hours=max_h,
+                              date_start=d_from, date_end=d_to,
+                              arrive_by=arrive.strftime("%H:%M") if arrive else None)
+        if not data.question.strip() and not data.origin:
+            st.warning("Wpisz pytanie albo podaj miejsce startu.", icon=":material/edit_note:")
+        elif not api_key and not is_local(model):
+            st.error("Model Claude wymaga klucza ANTHROPIC_API_KEY - wpisz go w panelu bocznym albo wybierz model "
+                     "lokalny (Ollama).", icon=":material/key_off:")
+        else:
+            agent = NavigatorAgent(create_llm(model, settings, api_key=api_key), settings=settings, repository=repo)
+            label = "Nawigator liczy dojazd…" + (" (model lokalny - ok. 20-60 s)" if is_local(model) else "")
+            with st.status(label, expanded=True) as status:
+                report = agent.run(data)
+                for step in report.steps:
+                    st.write((":material/check: " if step.ok else ":material/warning: ")
+                             + f"**{step.tool}** - {step.detail}")
+                status.update(label="Gotowe" if report.answer else "Zakończono - zobacz komunikat",
+                              state="complete" if report.answer else "error", expanded=False)
+            st.session_state["nav_report"] = report
+
+    r: NavigationReport | None = st.session_state.get("nav_report")
+    if r is not None:
+        st.divider()
+        if not r.in_scope:
+            st.warning(r.message, title="Poza zakresem Nawigatora", icon=":material/block:")
+        elif r.message and not r.routes:
+            st.info(r.message, icon=":material/help:")
+        else:
+            limit = ", ".join(x for x in (f"do {r.max_km:.0f} km" if r.max_km else "",
+                                          f"do {format_duration(r.max_hours * 60)}" if r.max_hours else "") if x)
+            st.subheader(f"Z: {r.origin.name}" if r.origin else "Dojazd")
+            badges = [":green-badge[:material/route: trasy OSRM]" if all(x.method == "osrm" for x in r.routes)
+                      else ":orange-badge[:material/straighten: część tras szacowana]"]
+            if limit:
+                badges.append(f":blue-badge[limit {limit}]")
+            if r.date_start:
+                badges.append(f":gray-badge[terminy {r.date_start:%d.%m.%Y}"
+                              + (f" - {r.date_end:%d.%m.%Y}" if r.date_end and r.date_end != r.date_start else "")
+                              + "]")
+            st.markdown(" ".join(badges) + f" :gray[model `{r.model}` · tokeny {r.input_tokens}/{r.output_tokens}]")
+            if r.message:
+                st.error(r.message, icon=":material/error:")
+
+            inside = [x for x in r.routes if x.in_range]
+            nearest = r.routes[0] if r.routes else None
+            with st.container(horizontal=True):
+                st.metric("Tory w zasięgu", f"{len(inside)} z {len(r.routes)}")
+                if nearest:
+                    st.metric("Najbliżej", nearest.track,
+                              help=f"{nearest.road_km:.0f} km, {format_duration(nearest.duration_min)}")
+                    st.metric("Dojazd do najbliższego", format_duration(nearest.duration_min),
+                              help=f"{nearest.road_km:.0f} km drogą")
+                st.metric("Terminy w zasięgu", len(r.events))
+                if r.arrive_by and nearest and nearest.departure:
+                    st.metric(f"Wyjazd ({nearest.track})", f"{nearest.departure:%H:%M}",
+                              help=f"By być na torze o {r.arrive_by} w dniu {nearest.departure:%d.%m} lub następnym: "
+                                   "czas jazdy + 15 min przerwy co 2 h + 30 min zapasu.")
+
+            a: NavigationAnswer | None = r.answer
+            if a:
+                with st.container(border=True):
+                    st.markdown(f"**Odpowiedź Nawigatora:** {a.summary}")
+                    if a.highlights:
+                        st.markdown("\n".join(f"- {h}" for h in a.highlights))
+
+            col_map, col_table = st.columns([2, 3])
+            with col_map:
+                pts = [{"lat": r.origin.lat, "lon": r.origin.lon, "color": COLOR_START, "size": 6000}] if r.origin \
+                    else []
+                pts += [{"lat": x.lat, "lon": x.lon, "color": COLOR_IN if x.in_range else COLOR_OUT, "size": 4000}
+                        for x in r.routes]
+                st.map(pd.DataFrame(pts), color="color", size="size",
+                       alt="Miejsce startu (niebieski) i tory: w zasięgu na zielono, poza limitem na szaro")
+                st.caption(":blue[●] start · :green[●] w zasięgu · :gray[●] poza limitem")
+            with col_table:
+                routes_df = pd.DataFrame([{
+                    "Tor": x.track, "Kraj": x.country, "Km drogą": round(x.road_km),
+                    "Czas jazdy": format_duration(x.duration_min), "Linia prosta (km)": round(x.straight_km),
+                    "W zasięgu": x.in_range, "Wyjazd": f"{x.departure:%d.%m %H:%M}" if x.departure else None,
+                    "Terminy": x.events, "Źródło": "OSRM" if x.method == "osrm" else "szacunek"} for x in r.routes])
+                st.dataframe(routes_df, hide_index=True, width="stretch",
+                             column_config={"W zasięgu": st.column_config.CheckboxColumn()},
+                             alt="Tory posortowane według czasu dojazdu z odległością drogową")
+
+            if r.events:
+                st.markdown("**Terminy torowań w zasięgu** :gray[(z bazy Poszukiwacza Terminów)]")
+                ev_df = pd.DataFrame([{
+                    "Data": e.date_start, "Tor": e.track, "Wydarzenie": e.name, "Organizator": e.organizer,
+                    "Km": round(e.road_km), "Czas jazdy": format_duration(e.duration_min), "Link": e.url}
+                    for e in r.events])
+                st.dataframe(ev_df, hide_index=True, width="stretch",
+                             column_config={"Data": st.column_config.DateColumn(format="DD.MM.YYYY"),
+                                            "Link": st.column_config.LinkColumn(display_text="otwórz")},
+                             alt="Terminy torowań na torach w zasięgu dojazdu")
+
+            if a and a.tips:
+                st.markdown("**Wskazówki:**\n" + "\n".join(f"- {t}" for t in a.tips))
+            notes = (a.warnings if a else []) + r.warnings
+            if notes:
+                with st.expander(f"Uwagi i ograniczenia ({len(notes)})", icon=":material/warning:"):
+                    for n in (a.warnings if a else []):
+                        st.markdown(f"- {n} :gray[(model)]")
+                    for n in r.warnings:
+                        st.markdown(f"- {n} :gray[(walidacja agenta)]")
+            with st.expander("Ślad działania agenta (kroki i narzędzia)"):
+                for step in r.steps:
+                    st.write((":material/check: " if step.ok else ":material/warning: ")
+                             + f"`{step.timestamp:%H:%M:%S}` **{step.tool}** - {step.detail}")
+                if r.query:
+                    st.caption("Interpretacja pytania przez model:")
+                    st.json(r.query.model_dump(), expanded=False)
+            st.download_button("Pobierz wynik (JSON - kontrakt dla Doradcy)", r.model_dump_json(indent=2),
+                               file_name=f"dojazd_{r.run_id}.json", mime="application/json",
+                               icon=":material/download:")
+
+with tab_about:
+    st.markdown("""
+**Nazwa:** Nawigator (Location Agent) · **Rola:** odległość i dojazd z miejsca użytkownika na tory oraz wybór
+torowań w zasięgu dojazdu.
+
+**Dane wejściowe:** pytanie w języku naturalnym i/lub miejsce startu, tor, limit km lub godzin jazdy, zakres dat
+i godzina przyjazdu na tor.
+**Wynik:** `NavigationReport` - tory z odległością drogową, czasem jazdy i godziną wyjazdu, terminy w zasięgu
+(`EventRoute` - kontrakt dla Doradcy) i odpowiedź modelu (`NavigationAnswer`).
+
+**Przepływ:** `llm_interpret` (zakres roli, skąd, tor, limit, daty, godzina) → `geocode` (Nominatim, pamięć
+podręczna w SQLite) → `osrm_table` (km i czas jazdy do wszystkich torów jednym zapytaniem; szacunek, gdy OSRM nie
+odpowiada) → filtr limitu i godzina wyjazdu → `events_db` (terminy Poszukiwacza na torach w zasięgu) →
+`llm_answer` → `validate` (km i godziny w odpowiedzi tylko z danych).
+
+**Nie robi:** wyszukiwania nowych terminów (Poszukiwacz Terminów), pogody (Meteorolog), miejsc i cen
+(Strażnik Miejsc), rankingu i rekomendacji zakupu (Doradca) - na takie pytania odpowiada, że to poza jego rolą.
+""")
+    with st.expander("Instrukcja: interpretacja pytania"):
+        st.code(NAV_PARSE_SYSTEM, language="markdown")
+    with st.expander("Instrukcja: odpowiedź"):
+        st.code(NAV_ANSWER_SYSTEM, language="markdown")
+    with st.expander("Schematy wyniku modelu (JSON Schema)"):
+        st.json({"NavigationQuery": NavigationQuery.model_json_schema(),
+                 "NavigationAnswer": NavigationAnswer.model_json_schema()}, expanded=False)

@@ -1,4 +1,4 @@
-"""TrackDayAgents - aplikacja Streamlit (Lab 3: dwóch niezależnych agentów).
+"""TrackDayAgents - aplikacja Streamlit (Lab 4: trzech niezależnych agentów).
 
 Uruchomienie:  streamlit run app.py
 
@@ -17,6 +17,10 @@ page = st.navigation(
                     url_path="terminy", default=True,
                     help="Agent 1: zbiera terminy torowań ze stron organizatorów i z wklejonych materiałów, "
                          "pokazuje je w kalendarzu, na liście i na mapie."),
+            st.Page("app_pages/nawigator.py", title="Nawigator", icon=":material/route:",
+                    url_path="dojazd",
+                    help="Agent 2: liczy odległość i czas dojazdu z Twojego miejsca na tory, godzinę wyjazdu "
+                         "i pokazuje torowania w zasięgu dojazdu."),
             st.Page("app_pages/meteorolog.py", title="Meteorolog", icon=":material/partly_cloudy_day:",
                     url_path="pogoda",
                     help="Agent 3: ocenia pogodę i warunki do jazdy na torze w danym terminie - godzina po "
@@ -26,5 +30,5 @@ page = st.navigation(
     position="sidebar",
 )
 with st.sidebar:
-    st.caption("TrackDay Agents · agenci działają niezależnie (Lab 3). Pozostali agenci - kolejne etapy.")
+    st.caption("TrackDay Agents · agenci działają niezależnie (Lab 4). Pozostali agenci - kolejne etapy.")
 page.run()
