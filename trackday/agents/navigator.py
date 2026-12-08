@@ -49,6 +49,7 @@ PARSE_MAX_TOKENS = 600
 ANSWER_MAX_TOKENS = 1500
 MAX_ROUTES_FOR_LLM = 12
 MAX_EVENTS_FOR_LLM = 20
+MAX_DATES_IN_SUMMARY = 15   # powyżej: w odpowiedzi bez listy samych terminów liczba terminów na torze
 KM_TOLERANCE = 0.05     # liczba km w odpowiedzi może różnić się od danych o 5% (zaokrąglenia)
 
 MONTHS = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień",
@@ -93,6 +94,9 @@ def month_range(question: str, ref: date) -> tuple[date, date] | None:
 _KM_RX = re.compile(r"\bkm\b|kilometr|\d\s*km")
 _HOURS_RX = re.compile(r"godz|\d\s*h\b|minut|\bmin\b|poltor|kwadrans")
 _TRACK_WORDS = ("tor", "autodrom", "automotodrom")
+# pytania, na które bez miejsca startu nie da się odpowiedzieć (odległość, czas jazdy, wyjazd, zasięg)
+_NEEDS_ORIGIN_RX = re.compile(r"daleko|odleg|dojaz|dojech|dojad|jedz|jecha|jazd|wyjech|wyjaz|najbliz|zasieg"
+                              r"|\bkm\b|kilometr|\d\s*km|godzin|\d\s*h\b|\bmin\b|minut")
 
 
 def origin_in_question(origin: str, question: str) -> bool:
@@ -119,6 +123,13 @@ def dedupe_sentences(text: str) -> str:
         seen.add(key)
         out.append(s)
     return " ".join(out)
+
+
+def plural(n: int, one: str, few: str, many: str) -> str:
+    """Polska odmiana po liczebniku: 1 termin, 2 terminy, 5 terminów, 22 terminy."""
+    if n == 1:
+        return one
+    return few if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else many
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -220,12 +231,6 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
         if arrive_raw and not report.arrive_by:
             report.warnings.append(f"Nieczytelna godzina przyjazdu „{arrive_raw}” - pominięto ją.")
 
-        if not origin_text and not has_coords:
-            report.message = ("Doprecyzuj: skąd wyjeżdżasz? Np. „Jak daleko z Łodzi na Tor Poznań?” "
-                              "albo wpisz miejsce startu w formularzu.")
-            self._step(report, "input", "Brak danych: miejsce startu.", ok=False)
-            return
-
         target: Track | None = None
         if track_name:
             target = match_track(track_name, tracks)
@@ -237,6 +242,16 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
             report.target_track = target.name
             self._step(report, "resolve_track", f"{track_name} -> {target.name}.")
 
+        if not origin_text and not has_coords:
+            if self._needs_origin(report):
+                report.message = ("Doprecyzuj: skąd wyjeżdżasz? Np. „Jak daleko z Łodzi na Tor Poznań?” "
+                                  "albo wpisz miejsce startu w formularzu.")
+                self._step(report, "input", "Brak danych: miejsce startu.", ok=False)
+                return
+            # „jakie torowania w czerwcu?” - lista terminów z bazy, bez liczenia dojazdu
+            self._events_only(report, target)
+            return
+
         # 3. Narzędzia (bez LLM): geokodowanie, trasy, terminy z bazy
         if not self._locate(report, data, origin_text):
             return
@@ -247,6 +262,60 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
         answer = self._answer(report)
         if answer is not None:
             report.answer = self._validate(report, answer)
+
+    @staticmethod
+    def _needs_origin(report: NavigationReport) -> bool:
+        """Czy bez miejsca startu nie da się odpowiedzieć: limit dojazdu, godzina przyjazdu albo pytanie o dojazd."""
+        if report.max_km or report.max_hours or report.arrive_by:
+            return True
+        return bool(report.question and _NEEDS_ORIGIN_RX.search(_fold(report.question)))
+
+    def _events_only(self, report: NavigationReport, target: Track | None) -> None:
+        """Terminy z bazy w okresie (opcjonalnie na jednym torze) - bez geokodowania i bez tras."""
+        self._step(report, "input", "Bez miejsca startu - lista terminów z bazy, bez liczenia dojazdu.")
+        if self.repository is None:
+            report.message = "Brak bazy terminów - podaj miejsce startu, by policzyć dojazd na tory."
+            self._step(report, "events_db", "Brak bazy terminów.", ok=False)
+            return
+        events = self.repository.list_events(date_from=report.date_start or report.reference_date,
+                                             date_to=report.date_end, tracks=[target.name] if target else None,
+                                             hide_missing=True)
+        report.events = [EventRoute(event_id=e.id, name=e.name, date_start=e.date_start, date_end=e.date_end,
+                                    track=e.track, organizer=e.organizer, url=e.url) for e in events]
+        on = self._events_on(report)
+        self._step(report, "events_db", f"{len(report.events)} terminów na {len(on)} torach "
+                                        f"({self._dates_text(report)}).")
+        period = self._period_text(report)
+        n = len(report.events)
+        if not report.events:
+            summary = (f"W bazie nie ma torowań {period}" + (f" na torze {target.name}" if target else "")
+                       + ". Uruchom Poszukiwacza Terminów, by odświeżyć listę.")
+        elif target:
+            summary = (f"{target.name} - torowania {period}: {n} {plural(n, 'termin', 'terminy', 'terminów')}: "
+                       + ", ".join(f"{e.date_start:%d.%m}" for e in report.events) + ".")
+        else:
+            if n > MAX_DATES_IN_SUMMARY:  # długa lista: liczba terminów na torze, daty są w tabeli
+                items = [f"{t} ({k})" for t, k in sorted(on, key=lambda x: -x[1])]
+            else:
+                items = [f"{t} ({', '.join(dict.fromkeys(f'{e.date_start:%d.%m}' for e in report.events if e.track == t))})"
+                         for t, _ in on]
+            summary = (f"Torowania {period}: {n} {plural(n, 'termin', 'terminy', 'terminów')} na {len(on)} "
+                       f"{'torze' if len(on) == 1 else 'torach'}: " + "; ".join(items) + ".")
+        report.answer = NavigationAnswer(
+            summary=summary + " Podaj miejsce startu, by policzyć odległość i czas dojazdu.",
+            highlights=[f"{e.date_start:%d.%m} {e.track} - {e.name} ({e.organizer})" for e in report.events[:5]],
+            tips=[], warnings=[])
+        self._step(report, "summary", "Odpowiedź z danych (bez modelu - nie ma czego liczyć).")
+
+    @staticmethod
+    def _period_text(report: NavigationReport) -> str:
+        if report.date_start and report.date_end and report.date_end != report.date_start:
+            return f"od {report.date_start:%d.%m} do {report.date_end:%d.%m.%Y}"
+        if report.date_start and report.date_end:
+            return f"w dniu {report.date_start:%d.%m.%Y}"
+        if report.date_start:
+            return f"od {report.date_start:%d.%m.%Y}"
+        return f"w nadchodzących terminach (od {report.reference_date:%d.%m.%Y})"
 
     def _interpret(self, report: NavigationReport, tracks: tuple[Track, ...]) -> NavigationQuery | None:
         question, notes = sanitize_text(report.question, MAX_QUESTION_CHARS)
@@ -505,6 +574,16 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
 
     def _facts(self, report: NavigationReport) -> str:
         """Liczby dla modelu - żeby nie mylił torów w zasięgu z torami, na których są terminy."""
+        if report.target_track and report.routes:
+            r = report.routes[0]
+            lines = [f"- Pytanie dotyczy jednego toru: {r.track} - {r.road_km:.0f} km drogą, "
+                     f"{geo.format_duration(r.duration_min)} jazdy"
+                     + (f"; {'mieści się' if r.in_range else 'NIE mieści się'} w limicie {self._limit_text(report)}"
+                        if report.max_km or report.max_hours else "")]
+            if r.departure:
+                lines.append(f"- Wyjazd: {r.departure:%Y-%m-%d %H:%M}")
+            lines.append(f"- Terminy na tym torze ({self._dates_text(report)}): {len(report.events)}")
+            return "\n".join(lines)
         inside = [r for r in report.routes if r.in_range]
         lines = [f"- Tory w zasięgu ({self._limit_text(report)}): {len(inside)} z {len(report.routes)}"
                  + (": " + ", ".join(r.track for r in inside) if inside else "")]
@@ -520,6 +599,8 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
         """Pierwsze zdanie odpowiedzi z faktami liczonymi przez kod - przy pytaniu z limitem dojazdu."""
         if not report.routes or not (report.max_km or report.max_hours):
             return ""
+        if report.target_track:
+            return self._lead_single(report)
         inside = [r for r in report.routes if r.in_range]
         near = report.routes[0]
         near_txt = f"{near.track} - {near.road_km:.0f} km, {geo.format_duration(near.duration_min)}"
@@ -543,6 +624,22 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
             text += (f" Torowania {period} są w bazie " + (f"tylko na {len(on)} z nich: " if len(on) < len(inside)
                                                            else f"na {len(on)} z nich: ")
                      + ", ".join(items) + more + ".")
+        return text
+
+    def _lead_single(self, report: NavigationReport) -> str:
+        """Pierwsze zdanie przy pytaniu o jeden tor z limitem - bez „torów w zasięgu” i „najbliższego”."""
+        r = report.routes[0]
+        text = f"{r.track}: {r.road_km:.0f} km drogą, {geo.format_duration(r.duration_min)} jazdy"
+        if report.max_km or report.max_hours:
+            text += (" - mieści się w limicie " if r.in_range else " - poza limitem ") + self._limit_text(report)
+        text += "."
+        if r.departure:
+            text += f" Wyjazd: {r.departure:%d.%m} o {r.departure:%H:%M}, by być na miejscu na {report.arrive_by}."
+        period = self._period_text(report)
+        if report.events:
+            text += f" Torowania {period}: " + ", ".join(f"{e.date_start:%d.%m}" for e in report.events) + "."
+        elif self.repository is not None and r.in_range:
+            text += f" W bazie nie ma torowań na tym torze {period}."
         return text
 
     # ------------------------------------------------------------ teksty z danych

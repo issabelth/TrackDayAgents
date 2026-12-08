@@ -504,9 +504,9 @@ class EventRoute(BaseModel):
     track: str
     organizer: str
     url: str | None = None
-    road_km: float
-    duration_min: float
-    method: RouteMethod
+    road_km: float | None = Field(default=None, description="None, gdy nie podano miejsca startu")
+    duration_min: float | None = None
+    method: RouteMethod | None = None
 
 
 class NavigationAnswer(BaseModel):
@@ -552,7 +552,7 @@ class NavigationReport(BaseModel):
     arrive_by: str | None = None
     target_track: str | None = None
     routes: list[TrackRoute] = Field(default_factory=list, description="Tory posortowane wg czasu dojazdu")
-    events: list[EventRoute] = Field(default_factory=list, description="Terminy na torach w zasięgu")
+    events: list[EventRoute] = Field(default_factory=list, description="Terminy na torach w zasięgu (bez miejsca startu: wszystkie terminy z okresu, bez dojazdu)")
     answer: NavigationAnswer | None = None
     warnings: list[str] = Field(default_factory=list, description="Ostrzeżenia z walidacji kodu")
     steps: list[AgentStep] = Field(default_factory=list)

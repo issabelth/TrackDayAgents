@@ -352,3 +352,59 @@ def test_no_lead_sentence_without_limit():
     rep = agent.run(NavigatorInput(question="O której wyjechać z Warszawy na Tor Łódź na 8:00 12 czerwca?",
                                    reference_date=TODAY))
     assert rep.answer.summary.startswith("Na Tor Łódź")
+
+
+def test_events_in_month_without_origin_lists_all_events():
+    """„Jakie torowania w czerwcu?” - bez miejsca startu: wszystkie terminy z czerwca, bez pytania „skąd”."""
+    maps = FakeMaps()
+    agent, llm = make_agent(query(date_start="2027-06-01", date_end="2027-06-30", missing=["miejsce startu"]),
+                            None, maps=maps)
+    rep = agent.run(NavigatorInput(question="Jakie torowania w czerwcu?", reference_date=TODAY))
+    assert rep.message is None and rep.origin is None and rep.routes == []
+    assert maps.calls == [] and len(llm.calls) == 1           # bez geokodowania i bez drugiego wywołania modelu
+    assert [(e.track, e.date_start.day) for e in rep.events] == \
+        [("Tor Łódź", 12), ("Tor Poznań", 14), ("Autodrom Słomczyn", 20)]
+    assert all(e.road_km is None for e in rep.events)
+    s = rep.answer.summary
+    assert s.startswith("Torowania od 01.06 do 30.06.2027: 3 terminy na 3 torach")
+    assert "Tor Poznań (14.06)" in s and "Podaj miejsce startu" in s
+
+
+def test_events_on_one_track_without_origin():
+    agent, _ = make_agent(query(track="Tor Łódź"), None)
+    rep = agent.run(NavigatorInput(question="Kiedy są torowania na Torze Łódź?", reference_date=TODAY))
+    assert rep.target_track == "Tor Łódź" and rep.message is None
+    assert [e.date_start for e in rep.events] == [date(2027, 6, 12), date(2027, 8, 2)]
+    assert rep.answer.summary.startswith("Tor Łódź - torowania w nadchodzących terminach (od 20.05.2027): 2 terminy: 12.06, 02.08.")
+
+
+def test_events_from_form_without_origin():
+    agent, _ = make_agent(None, None)
+    rep = agent.run(NavigatorInput(date_start=date(2027, 8, 1), date_end=date(2027, 8, 31), reference_date=TODAY))
+    assert [e.event_id for e in rep.events] == ["d"]
+    assert "1 termin na 1 torze" in rep.answer.summary
+
+
+def test_limit_without_origin_still_asks_for_it():
+    agent, _ = make_agent(None, None)
+    rep = agent.run(NavigatorInput(max_km=300, reference_date=TODAY))
+    assert "skąd wyjeżdżasz" in rep.message and rep.events == []
+
+
+def test_single_track_lead_has_no_nearest_or_count():
+    q = query(origin="Warszawa", track="Tor Poznań", max_km=300)
+    agent, _ = make_agent(q, answer(summary="Tor Poznań jest daleko od Warszawy, ale da się dojechać."))
+    rep = agent.run(NavigatorInput(question="Czy Tor Poznań jest do 300 km od Warszawy?", reference_date=TODAY))
+    s = rep.answer.summary
+    assert s.startswith(f"Tor Poznań: {POZNAN_KM:.0f} km drogą") and "poza limitem do 300 km drogą" in s
+    assert "najbliżej" not in s and "z 1 torów" not in s
+
+
+def test_long_event_list_is_summarised_per_track():
+    repo = EventRepository(":memory:")
+    repo.upsert_events([TrackDayEvent(id=f"e{i}", name="Torowanie", date_start=date(2027, 6, 1 + i),
+                                      track="Tor Łódź" if i % 3 else "Tor Poznań", organizer="X",
+                                      url="https://x.example/", source_id="s") for i in range(18)])
+    agent, _ = make_agent(None, None, repo=repo)
+    rep = agent.run(NavigatorInput(reference_date=TODAY))
+    assert "18 terminów na 2 torach: Tor Łódź (12); Tor Poznań (6)." in rep.answer.summary

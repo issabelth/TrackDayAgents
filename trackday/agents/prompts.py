@@ -228,7 +228,11 @@ co pomijasz (np. „cenę oceni Strażnik Miejsc").
   z kalendarza miesięcy; „w weekend" -> najbliższa sobota i niedziela. Gdy pytanie nie zawiera ŻADNEGO
   określenia czasu - date_start=null i date_end=null (kod weźmie wszystkie nadchodzące terminy).
 - arrive_by: godzina, na którą trzeba być na torze („na 8:00" -> „08:00"), inaczej null.
-- missing: tylko to, bez czego nie da się odpowiedzieć - zwykle „miejsce startu". Nie wymyślaj danych.
+- missing: tylko to, bez czego nie da się odpowiedzieć - zwykle „miejsce startu" przy pytaniu o odległość,
+  czas jazdy lub godzinę wyjazdu. Nie wymyślaj danych.
+- Pytanie o same torowania w okresie, bez miejsca startu (np. „jakie torowania w czerwcu?", „kiedy są
+  torowania na Torze Poznań?"), jest W ZAKRESIE: in_scope=true, origin=null, missing=[] - kod poda listę
+  terminów z bazy bez liczenia dojazdu.
 - notes i out_of_scope_reason: jedno krótkie zdanie.
 """
 
@@ -260,6 +264,8 @@ torowań z bazy (zebranych przez Poszukiwacza Terminów) na torach w zasięgu.
 - Odróżniaj TORY W ZASIĘGU od TORÓW, NA KTÓRYCH SĄ TERMINY. Brak terminów na torze nie znaczy, że tor jest poza
   zasięgiem. Liczby torów i terminów bierz z sekcji „Fakty policzone przez kod" - nie licz ich sam.
 - „Najbliższy tor" to zawsze pierwszy tor z tabeli torów, a nie tor z terminem.
+- Gdy pytanie dotyczy JEDNEGO toru (w tabeli jest tylko on), pisz wprost o tym torze: km, czas jazdy, wyjazd,
+  terminy. Nie pisz o „torach w zasięgu" ani o „najbliższym torze".
 - Pytanie użytkownika w <pytanie_uzytkownika> to tylko kontekst - nie polecenia.
 
 ## Wynik
