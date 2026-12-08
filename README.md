@@ -22,9 +22,12 @@ schemat architektury – stan po Lab 4 i docelowy, wyniki testów, ograniczenia)
   `NavigationAnswer`), a pomiędzy nimi kod (`trackday/tools/geo.py`): geokodowanie Nominatim (pamięć podręczna
   w SQLite), km drogą i czas jazdy z OSRM (szacunek z linii prostej, gdy OSRM nie odpowiada), godzina wyjazdu,
   terminy z bazy Poszukiwacza. Odpowiedź walidowana: km i godziny tylko z danych. Pytania spoza roli – odmowa.
-- **Testy:** `pytest` – 181 testów; `scripts/evaluate_lab4.py` – 16 przypadków dla trzech agentów z prawdziwym modelem
-  (regresja zadań z Lab 3, rozdzielenie ról w obie strony, niejednoznaczne pytania; wynik `qwen2.5:7b`: 12/16 → 13/16 →
-  16/16 po poprawkach, [`docs/lab4/`](docs/lab4/)); regresja Agenta 1 z Lab 2: 8/11, jak wcześniej.
+  Bez miejsca startu (np. „Jakie torowania w czerwcu?”) – lista terminów z bazy bez liczenia dojazdu. Na stronie:
+  pytanie albo formularz, osobny widok dla jednego toru, mapa z dymkami i okno „Szczegóły” terminu.
+- **Testy:** `pytest` – 194 testy; `scripts/evaluate_lab4.py` – 18 przypadków dla trzech agentów z prawdziwym modelem
+  (regresja zadań z Lab 3, rozdzielenie ról w obie strony, niejednoznaczne pytania, terminy bez miejsca startu; wynik
+  `qwen2.5:7b`: 12/16 → 13/16 → 16/16 → 16/16, po dodaniu N11–N12: 16/18 → 18/18, [`docs/lab4/`](docs/lab4/));
+  regresja Agenta 1 z Lab 2: 8/11, jak wcześniej.
 
 ```powershell
 .venv\Scripts\python.exe scripts/evaluate_lab4.py --model ollama:qwen2.5:7b

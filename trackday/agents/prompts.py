@@ -230,9 +230,11 @@ co pomijasz (np. „cenę oceni Strażnik Miejsc").
 - arrive_by: godzina, na którą trzeba być na torze („na 8:00" -> „08:00"), inaczej null.
 - missing: tylko to, bez czego nie da się odpowiedzieć - zwykle „miejsce startu" przy pytaniu o odległość,
   czas jazdy lub godzinę wyjazdu. Nie wymyślaj danych.
-- Pytanie o same torowania w okresie, bez miejsca startu (np. „jakie torowania w czerwcu?", „kiedy są
-  torowania na Torze Poznań?"), jest W ZAKRESIE: in_scope=true, origin=null, missing=[] - kod poda listę
-  terminów z bazy bez liczenia dojazdu.
+- Pytanie o torowania w okresie jest W ZAKRESIE także wtedy, gdy NIE podaje miejsca startu (np. „jakie
+  torowania w czerwcu?", „kiedy są torowania na Torze Poznań?"): in_scope=true, origin=null, missing=[] - kod
+  poda listę terminów z bazy. Gdy pytanie PODAJE miejsce („od Warszawy", „z Łodzi"), origin MUSI je zawierać,
+  np. „Jakie torowania w czerwcu do 300 km od Warszawy?" -> origin="Warszawa", max_km=300.
+  To NIE dotyczy zadań innych agentów: wyciąganie terminów z tekstu, ceny, wybór i zakup są nadal poza zakresem.
 - notes i out_of_scope_reason: jedno krótkie zdanie.
 """
 

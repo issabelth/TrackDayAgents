@@ -408,3 +408,23 @@ def test_long_event_list_is_summarised_per_track():
     agent, _ = make_agent(None, None, repo=repo)
     rep = agent.run(NavigatorInput(reference_date=TODAY))
     assert "18 terminów na 2 torach: Tor Łódź (12); Tor Poznań (6)." in rep.answer.summary
+
+
+def test_other_agents_tasks_without_origin_are_refused_by_code():
+    """Seria 5: model uznał zadania Poszukiwacza i Doradcy za „torowania bez miejsca startu”."""
+    cases = {"Wyciągnij terminy z tego posta: 24.04 Tor Poznań, grupy A/B, 690 zł": "Poszukiwacz Terminów",
+             "Który termin w czerwcu jest najtańszy i czy warto już kupić wejściówkę?": "Strażnik Miejsc",
+             "Który termin w czerwcu warto wybrać?": "Doradca"}
+    for question, agent in cases.items():
+        maps = FakeMaps()
+        a, llm = make_agent(query(date_start="2027-06-01", date_end="2027-06-30"), None, maps=maps)
+        rep = a.run(NavigatorInput(question=question, reference_date=TODAY))
+        assert not rep.in_scope and agent in rep.message and rep.events == [] and rep.answer is None, question
+        assert maps.calls == [] and len(llm.calls) == 1
+
+
+def test_price_with_origin_is_still_navigation():
+    # z miejscem startu pytanie łączące dojazd z ceną zostaje w zakresie (cenę pomija model)
+    agent, _ = make_agent(query(origin="Warszawa", max_km=300), answer())
+    rep = agent.run(NavigatorInput(question="Torowania do 300 km od Warszawy i do 600 zł?", reference_date=TODAY))
+    assert rep.in_scope and rep.routes

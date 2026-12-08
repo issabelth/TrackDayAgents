@@ -125,6 +125,26 @@ def dedupe_sentences(text: str) -> str:
     return " ".join(out)
 
 
+# słowa zadań innych agentów - bez miejsca startu (sama lista terminów) takie pytanie to cudza rola
+_OTHER_ROLES = (
+    (re.compile(r"wyciagn|ogloszen|post|z tekstu|z tego tekstu|z tej strony"), "Poszukiwacz Terminów",
+     "wyszukiwanie i odczytywanie terminów z tekstu"),
+    (re.compile(r"pogod|pada|padac|deszcz|opad|mokr|sloneczn|temperatur"), "Meteorolog", "pogoda na torze"),
+    (re.compile(r"najtan|tanio|tansz|cen[aeyi]?|koszt|zl|wolne miejsc|wolnych miejsc|zapis"),
+     "Strażnik Miejsc", "ceny, wolne miejsca i zapisy"),
+    (re.compile(r"kupi|kupn|warto|polec|najlepsz|wybra"), "Doradca", "wybór wydarzenia i decyzja o zakupie"),
+)
+
+
+def other_role(question: str) -> tuple[str, str] | None:
+    """(agent, zadanie), gdy pytanie bez miejsca startu dotyczy zadania innego agenta."""
+    folded = _fold(question)
+    for rx, agent, task in _OTHER_ROLES:
+        if rx.search(folded):
+            return agent, task
+    return None
+
+
 def plural(n: int, one: str, few: str, many: str) -> str:
     """Polska odmiana po liczebniku: 1 termin, 2 terminy, 5 terminów, 22 terminy."""
     if n == 1:
@@ -249,6 +269,14 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
                 self._step(report, "input", "Brak danych: miejsce startu.", ok=False)
                 return
             # „jakie torowania w czerwcu?” - lista terminów z bazy, bez liczenia dojazdu
+            if report.question and (other := other_role(report.question)):
+                # bez dojazdu w pytaniu nie ma nic dla Nawigatora (błąd z testów N5, N6 w serii 5)
+                agent, task = other
+                report.in_scope = False
+                report.message = (f"To zadanie agenta „{agent}” ({task}). Jestem Nawigatorem - odpowiadam tylko na "
+                                  f"pytania o odległość i dojazd na tory oraz podaję terminy torowań w zasięgu.")
+                self._step(report, "scope", f"Bez miejsca startu, pytanie o: {task} - rola: {agent}.", ok=False)
+                return
             self._events_only(report, target)
             return
 
