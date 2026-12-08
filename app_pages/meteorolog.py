@@ -25,7 +25,8 @@ settings = get_settings()
 repo = get_repo(str(settings.db_path))
 
 NO_EVENT = "— bez wydarzenia —"
-NO_TRACK = "— z pytania —"
+ASK, FORM = ":material/chat: Pytanie", ":material/edit_note: Formularz"
+NO_TRACK = "— z terminu —"
 BASIS_BADGES = {
     "prognoza": ":green-badge[:material/schedule: prognoza godzinowa]",
     "historia": ":gray-badge[:material/history: dane historyczne]",
@@ -71,7 +72,7 @@ if pre is not None:
     del st.query_params["termin"]
 if pre and pre in events_by_id:
     st.session_state["wx_event"] = pre
-    st.session_state["wx_question"] = ""
+    st.session_state["wx_mode"] = FORM  # termin wybrany w formularzu
     st.session_state.pop("wx_report", None)  # stary wynik dotyczył innego terminu
 
 
@@ -84,26 +85,34 @@ def event_label(eid: str) -> str:
 
 
 with tab_check:
+    mode = st.segmented_control(
+        "Jak chcesz zapytać?", [ASK, FORM], default=ASK, required=True, key="wx_mode",
+        help="Pytanie: agent sam odczyta tor, datę i godziny. Formularz: wybierasz termin z bazy albo tor i datę.")
+    question, ev_id, track, day = "", NO_EVENT, NO_TRACK, None
+    hours = (DEFAULT_RIDE_START, DEFAULT_RIDE_END)
     with st.form("weather"):
-        question = st.text_area(
-            "Pytanie", key="wx_question", height=80,
-            placeholder="np. Czy w sobotę od 13:00 będzie sucho na Torze Poznań?",
-            help="Agent sam odczyta tor, datę i godziny. Możesz też zostawić puste i wybrać termin poniżej.")
-        st.caption("…albo wybierz termin z bazy lub tor i datę (pola poniżej mają pierwszeństwo przed pytaniem):")
-        c1, c2, c3 = st.columns([3, 2, 2])
-        ev_id = c1.selectbox("Termin z bazy (Poszukiwacz Terminów)", [NO_EVENT] + list(events_by_id), key="wx_event",
-                             format_func=event_label,
-                             help="Zebrane terminy - tor, data i godzina rozpoczęcia zostaną użyte do oceny.")
-        track = c2.selectbox("Tor", [NO_TRACK] + tracks, key="wx_track")
-        day = c3.date_input("Data", value=None, key="wx_day", format="DD.MM.YYYY")
-        hours = st.slider("Godziny jazdy", 0, 24, (DEFAULT_RIDE_START, DEFAULT_RIDE_END), key="wx_hours",
-                          format="%d:00", help="Domyślnie 8:00-18:00. Jeśli w pytaniu podasz godziny, a suwak "
-                                               "zostawisz bez zmian, agent użyje godzin z pytania.")
+        if mode == ASK:
+            question = st.text_area(
+                "Pytanie", key="wx_question", height=80,
+                placeholder="np. Czy w sobotę od 13:00 będzie sucho na Torze Poznań?",
+                help="Agent sam odczyta tor, datę i godziny jazdy (domyślnie 8:00-18:00).")
+        else:
+            c1, c2, c3 = st.columns([3, 2, 2])
+            ev_id = c1.selectbox("Termin z bazy (Poszukiwacz Terminów)", [NO_EVENT] + list(events_by_id),
+                                 key="wx_event", format_func=event_label,
+                                 help="Zebrane terminy - tor, data i godzina rozpoczęcia zostaną użyte do oceny.")
+            track = c2.selectbox("Tor", [NO_TRACK] + tracks, key="wx_track",
+                                 help="Zamiast terminu z bazy: dowolny tor (ma pierwszeństwo przed torem terminu).")
+            day = c3.date_input("Data", value=None, key="wx_day", format="DD.MM.YYYY",
+                                help="Zamiast terminu z bazy: dowolny dzień (ma pierwszeństwo przed datą terminu).")
+            hours = st.slider("Godziny jazdy", 0, 24, (DEFAULT_RIDE_START, DEFAULT_RIDE_END), key="wx_hours",
+                              format="%d:00", help="Domyślnie 8:00-18:00. Przy terminie z bazy, jeśli suwak "
+                                                   "zostawisz bez zmian, początek to godzina rozpoczęcia terminu.")
         submitted = st.form_submit_button("Sprawdź pogodę", type="primary", icon=":material/partly_cloudy_day:")
 
     if submitted:
         hours_changed = tuple(hours) != (DEFAULT_RIDE_START, DEFAULT_RIDE_END)
-        data = WeatherInput(question=question or "", reference_date=ref_date,
+        data = WeatherInput(question=question.strip(), reference_date=ref_date,
                             start_hour=hours[0] if hours_changed else None,
                             end_hour=hours[1] if hours_changed else None)
         if ev_id != NO_EVENT:
@@ -116,8 +125,10 @@ with tab_check:
         if day:
             data.date_start, data.date_end = day, None
 
-        if not data.question.strip() and not (data.track and data.date_start):
-            st.warning("Wpisz pytanie albo wybierz termin z bazy / tor i datę.", icon=":material/edit_note:")
+        if mode == ASK and not data.question:
+            st.warning("Wpisz pytanie albo przełącz na formularz.", icon=":material/edit_note:")
+        elif mode == FORM and not (data.track and data.date_start):
+            st.warning("Wybierz termin z bazy albo tor i datę.", icon=":material/edit_note:")
         elif not api_key and not is_local(model):
             st.error("Model Claude wymaga klucza ANTHROPIC_API_KEY - wpisz go w panelu bocznym albo wybierz model "
                      "lokalny (Ollama).", icon=":material/key_off:")
@@ -229,7 +240,7 @@ with tab_about:
 **Nazwa:** Meteorolog (Weather Agent) · **Rola:** ocena pogody i warunków do jazdy na torze w konkretnym terminie,
 z rozbiciem na godziny (kiedy pada, kiedy tor wyschnie, do której warto zostać).
 
-**Dane wejściowe:** pytanie w języku naturalnym i/lub tor, data i godziny jazdy (także wybrany termin z bazy).
+**Dane wejściowe:** pytanie w języku naturalnym albo formularz: termin z bazy lub tor i data, godziny jazdy.
 **Wynik:** `WeatherReport` - dane godzinowe, okna opadów, wzorzec dnia i ocena modelu (`WeatherAssessment`).
 
 **Przepływ:** `llm_interpret` (zakres roli, tor, daty) → `resolve_track` → Open-Meteo: prognoza (≤16 dni) /
