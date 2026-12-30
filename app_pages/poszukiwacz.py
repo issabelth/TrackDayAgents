@@ -92,7 +92,7 @@ with st.sidebar:
     today = date.today()
     FILTER_DEFAULTS = {
         "f_range": (today, today + timedelta(days=365)), "f_weekdays": [], "f_price": (0, 2000),
-        "f_tracks": [], "f_orgs": [], "f_groups": [], "f_avail": False, "f_hide": False, "f_reported": False,
+        "f_tracks": [], "f_orgs": [], "f_groups": [], "f_avail": False, "f_hide": True, "f_reported": False,
     }
     for k, v in FILTER_DEFAULTS.items():
         st.session_state.setdefault(k, v)  # wartości domyślne w jednym miejscu (używa ich też „Wyczyść filtry”)
@@ -109,7 +109,8 @@ with st.sidebar:
     only_available = st.checkbox("Tylko z wolnymi miejscami", key="f_avail")
     hide_missing = st.checkbox("Ukryj terminy, których nie ma już na stronie organizatora", key="f_hide",
                                help="Terminy są zapisywane na stałe. Jeśli kolejne wyszukiwanie nie znajdzie "
-                                    "terminu na stronie (odwołany, zdjęty), zostaje on w bazie z adnotacją.")
+                                    "terminu na stronie (odwołany, zdjęty), zostaje on w bazie z adnotacją. "
+                                    "Odznacz, aby zobaczyć także takie terminy.")
     only_reported = st.checkbox("Tylko do weryfikacji (zgłoszone jako błędne)", key="f_reported",
                                 help="Termin zgłaszasz w jego szczegółach przyciskiem „Zgłoś błędny termin”.")
 
@@ -160,7 +161,10 @@ d_from, d_to = (d_range if isinstance(d_range, tuple) and len(d_range) == 2 else
 events = repo.list_events(date_from=d_from, date_to=d_to, max_price_pln=None if max_price >= 2000 else max_price,
                           min_price_pln=min_price or None, weekdays=weekdays or None,
                           tracks=track_filter or None, organizers=org_filter or None, only_available=only_available,
-                          hide_missing=hide_missing, only_reported=only_reported)
+                          only_reported=only_reported)
+n_hidden = sum(1 for e in events if e.missing_since) if hide_missing else 0
+if hide_missing:
+    events = [e for e in events if not e.missing_since]
 n_saved = len(repo.list_events())
 days = group_by_day(events, set(group_filter) or None, only_available)
 events = [e for d in days for e in d.events]  # po filtrze grup
@@ -443,8 +447,8 @@ def active_filters() -> list[str]:
     out += track_filter + org_filter + group_filter
     if only_available:
         out.append("z wolnymi miejscami")
-    if hide_missing:
-        out.append("bez zdjętych ze strony")
+    if not hide_missing:  # domyślnie ukryte
+        out.append("także zdjęte ze strony")
     if only_reported:
         out.append("do weryfikacji")
     return out
@@ -457,7 +461,7 @@ with tab_events:
             st.button("Wyczyść filtry", icon=":material/filter_alt_off:", type="tertiary", on_click=reset_filters)
         else:
             st.caption(":material/filter_alt: Filtry (panel boczny) dotyczą kalendarza i listy - teraz pokazane są "
-                       "wszystkie terminy z najbliższego roku.")
+                       "wszystkie aktualne terminy z najbliższego roku.")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Dni z terminami", len({day for d in days for day in d.dates}))
     c2.metric("Wybory (sesja × grupa)", sum(len(d.rows) for d in days))
@@ -618,7 +622,9 @@ with tab_events:
 
         st.caption(f"Pokazano terminy pasujące do filtrów spośród **{n_saved}** zapisanych w bazie. Każde "
                    "wyszukiwanie dopisuje nowe terminy i aktualizuje już zapisane (bez duplikatów u tego samego "
-                   "organizatora).")
+                   "organizatora)."
+                   + (f" Ukryte, bo nie ma ich już na stronie organizatora: **{n_hidden}** (filtr w panelu bocznym)."
+                      if n_hidden else ""))
         st.download_button("⬇️ Pobierz JSON (kontrakt dla kolejnych agentów)",
                            data=ScoutReport(run_id="export", started_at=pd.Timestamp.now().to_pydatetime(),
                                             model="-", reference_date=date.today(), events=events).to_json_events(),
