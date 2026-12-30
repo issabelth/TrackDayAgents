@@ -5,7 +5,8 @@ Rola: zbieranie informacji o torowaniach ze stron organizatorów.
 Przepływ dla każdego źródła:
     fetch_source -> [tryb podstron: find_detail_links -> fetch_detail dla każdej podstrony]
     -> html_to_text (+ extract_variants: warianty sesja × grupa ze sklepu) -> detect_injection -> sanitize -> (chunking)
-    -> LLM (structured output: ExtractionResult) -> walidacja/normalizacja -> TrackDayEvent
+    -> LLM (structured output: ExtractionResult) -> sprawdzenie dat, miejsc i cen ze stroną (PageDates)
+    -> walidacja/normalizacja -> TrackDayEvent
 Na końcu: deduplikacja między źródłami i (opcjonalnie) zapis do SQLite.
 """
 
@@ -38,7 +39,9 @@ from trackday.storage.db import EventRepository
 from trackday.tools.fetch import FetchError, fetch_source, fetch_url
 from trackday.tools.images import PreparedImage
 from trackday.tools.html_clean import extract_links, html_to_text, split_into_chunks
-from trackday.tools.normalize import build_tracks, deduplicate, default_track_defs, event_id, match_track
+from trackday.tools.normalize import (
+    ISSUE_NOISE_PRICE, ISSUE_ONE_DAY, build_tracks, deduplicate, default_track_defs, event_id, match_track)
+from trackday.tools.page_dates import PageDates, is_sold_out, number_used_otherwise
 from trackday.tools.variants import extract_variants
 from trackday.tools.security import detect_injection, same_site, sanitize_text, wrap_untrusted
 
@@ -187,11 +190,20 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                                       f"{len(parsed.events)} terminów ({result.input_tokens} tok. wej.)."))
 
         page_url = src.url if src.url.startswith(("http://", "https://")) else None
+        # sam tekst można sprawdzić wzorcami; dat ze zrzutów ekranu kod nie widzi
+        dates = PageDates(clean, ref, self._tracks) if clean.strip() and not images else None
         events: list[TrackDayEvent] = []
         for ev in parsed.events:
             if track:
                 ev.track = track
-            converted, problem = self._to_event(ev, msrc, page_url, ref)
+            converted, problem = self._to_event(ev, msrc, page_url, ref, dates=dates)
+            if converted is None and dates is not None:
+                # terminy przegląda użytkownik, więc niepotwierdzoną datę pokazujemy z uwagą zamiast odrzucać
+                converted, other = self._to_event(ev, msrc, page_url, ref)
+                if converted is not None:
+                    converted.issues.append(f"sprawdź termin: {problem}")
+                    sr.warnings.append(f"Sprawdź wpis '{ev.name}': {problem}")
+                problem = other or problem
             if converted is None:
                 sr.rejected_events += 1
                 sr.warnings.append(f"Odrzucono wpis '{ev.name}': {problem}")
@@ -248,7 +260,8 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 pages.append(self._clean_page(src.name, fetched.content, base_url, sr, report))
 
         # 2-3. Detekcja prompt injection i ekstrakcja przez LLM (każda strona osobno, długie - fragmentami)
-        extracted: list[tuple[ExtractedEvent, str | None, list[EventVariant]]] = []
+        extracted: list[tuple[ExtractedEvent, str | None, list[EventVariant], PageDates]] = []
+        checked: list[tuple[str, PageDates, list[TrackDayEvent]]] = []
         for label, text, hidden_text, page_url, variants in pages:
             got = self._extract_page(src, label, text, hidden_text, data, sr, report)
             if got is None:  # błąd modelu - przerywamy to źródło
@@ -258,7 +271,10 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 sr.warnings.append(f"{label}: model zwrócił {len(got)} wydarzeń, a strona ma {len(variants)} "
                                    f"wariantów - warianty pominięto.")
                 variants = []
-            extracted.extend((ev, page_url, variants) for ev in got)
+            dates = PageDates(text, data.reference_date, getattr(self, "_tracks", None),
+                              detail_url=page_url if detail_mode else None)
+            checked.append((label, dates, []))
+            extracted.extend((ev, page_url, variants, dates) for ev in got)
         sr.raw_events = len(extracted)
 
         # 4. Walidacja i normalizacja
@@ -266,23 +282,44 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
         # (np. wspólne „Zapisy: https://…” dla kilku terminów), a model go nie przypisał - używamy go.
         shared_url = single_url(data.pasted_text) if src.kind == "text" else None
         events: list[TrackDayEvent] = []
-        for ev, page_url, variants in extracted:
+        for ev, page_url, variants, dates in extracted:
             filled = False
             if shared_url and not (ev.url or "").strip():
                 ev, filled = ev.model_copy(update={"url": shared_url}), True
             converted, problem = self._to_event(ev, src, page_url, data.reference_date, detail_page=detail_mode,
-                                                variants=variants)
+                                                variants=variants, dates=dates)
             if converted is None:
                 sr.rejected_events += 1
                 sr.warnings.append(f"Odrzucono wpis '{ev.name}': {problem}")
             else:
+                next(evs for _, d, evs in checked if d is dates).append(converted)
                 if filled:
                     converted.issues.append("link uzupełniony z treści (jedyny link w tekście)")
                 events.append(converted)
         sr.valid_events = len(events)
         report.steps.append(AgentStep(tool="validate",
                                       detail=f"{src.name}: {len(events)} poprawnych, {sr.rejected_events} odrzuconych."))
+        self._check_completeness(src, checked, detail_mode, sr, report)
         return sr, events
+
+    @staticmethod
+    def _check_completeness(src: Source, checked: list[tuple[str, PageDates, list[TrackDayEvent]]],
+                            detail_mode: bool, sr: SourceReport, report: ScoutReport) -> None:
+        """Ostrzega o terminach, których daty są na stronie, a których model nie zwrócił (albo je odrzucono)."""
+        skipped = 0
+        for label, dates, events in checked:
+            if detail_mode and events:
+                continue  # podstrona opisuje jedno wydarzenie; inne daty to np. „zobacz też”
+            missing = dates.missing([(e.date_start, e.date_end, e.track) for e in events])
+            if missing:
+                skipped += len(missing)
+                sr.warnings.append(f"{label}: na stronie są daty bez odczytanego terminu ({len(missing)}) - sprawdź "
+                                   f"je ręcznie: {', '.join(missing[:15])}{' …' if len(missing) > 15 else ''}")
+        if any(d.dates for _, d, _ in checked):
+            report.steps.append(AgentStep(
+                tool="check_completeness", ok=not skipped,
+                detail=f"{src.name}: " + (f"{skipped} dat ze strony bez odczytanego terminu." if skipped
+                                          else "każda przyszła data ze strony ma odczytany termin.")))
 
     def _clean_page(self, label: str, html: str, page_url: str | None, sr: SourceReport,
                     report: ScoutReport) -> tuple[str, str, str, str | None, list[EventVariant]]:
@@ -392,8 +429,9 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
         return extracted
 
     def _to_event(self, ev: ExtractedEvent, src: Source, base_url: str | None, ref: date,
-                  detail_page: bool = False, variants: list[EventVariant] | None = None
-                  ) -> tuple[TrackDayEvent | None, str]:
+                  detail_page: bool = False, variants: list[EventVariant] | None = None,
+                  dates: PageDates | None = None) -> tuple[TrackDayEvent | None, str]:
+        """``dates`` - daty odczytane ze strony przez kod; bez nich (np. zrzut ekranu) data nie jest sprawdzana."""
         issues: list[str] = []
         try:
             start = date.fromisoformat(ev.date_start.strip())
@@ -410,9 +448,6 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 end = None
             if end == start:
                 end = None
-        if start < ref:
-            issues.append("termin w przeszłości")
-
         start_time = (_parse_time(ev.start_time) or _parse_time(ev.name, require_hint=True)
                       or _parse_time(ev.notes, require_hint=True))
         track_layout = (ev.track_layout or "").strip()[:60] or None
@@ -424,6 +459,23 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
         track = match_track(ev.track, getattr(self, "_tracks", None))
         if track is None:
             issues.append("tor spoza listy znanych torów")
+
+        block = ""  # fragment strony opisujący ten termin
+        if dates is not None:
+            link = urljoin(base_url, ev.url.strip()) if base_url and ev.url else ev.url
+            checked = dates.check(start, end, name=ev.name, url=link, track=track.name if track else None,
+                                  track_text=ev.track)
+            if checked.problem:
+                return None, checked.problem
+            start, end = checked.start, checked.end
+            if checked.note:
+                issues.append(checked.note)
+            if checked.end_removed:
+                issues.append(ISSUE_ONE_DAY)
+            if checked.match is not None:
+                block = checked.match.block
+        if start < ref:
+            issues.append("termin w przeszłości")
 
         organizer = (ev.organizer or "").strip() or src.organizer or "nieznany"
 
@@ -449,7 +501,11 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 return None, "brak linku do wydarzenia"
 
         variants = variants or []
+        noise = dates.noise if dates is not None else set()
         price = ev.price if ev.price is not None and ev.price >= 0 else None
+        if price in noise and not number_used_otherwise(dates.text, int(price), "price"):
+            price = None
+            issues.append(ISSUE_NOISE_PRICE)
         v_prices = [v.price for v in variants if v.price is not None]
         if v_prices:  # cena ze sklepu (najniższa z wariantów) jest pewniejsza niż odczyt modelu
             price, ev.currency = min(v_prices), next(v.currency for v in variants if v.price == min(v_prices))
@@ -471,6 +527,11 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
 
         seats_left = ev.seats_left if ev.seats_left is None or ev.seats_left >= 0 else None
         seats_total = ev.seats_total if ev.seats_total is None or ev.seats_total > 0 else None
+        if seats_left in noise and not number_used_otherwise(dates.text, seats_left, "seats"):
+            issues.append(f"model podał limit hałasu ({seats_left} dB) jako wolne miejsca - pominięto")
+            seats_left = 0 if is_sold_out(block) else None
+        if seats_total in noise and not number_used_otherwise(dates.text, seats_total, "seats"):
+            seats_total = None
         if seats_left is not None and seats_total is not None and seats_left > seats_total:
             issues.append("wolnych miejsc więcej niż puli - pominięto pulę")
             seats_total = None

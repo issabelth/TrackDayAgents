@@ -107,12 +107,21 @@ def same_stored_event(old: TrackDayEvent, new: TrackDayEvent) -> bool:
     return True
 
 
+# Uwagi, po których stara wartość z bazy jest błędna i nie wolno jej przywracać przy aktualizacji terminu
+ISSUE_ONE_DAY = "według strony termin jednodniowy"
+ISSUE_NOISE_PRICE = "model podał limit hałasu (dB) jako cenę - pominięto"
+
+
 def merge_stored(old: TrackDayEvent, new: TrackDayEvent) -> TrackDayEvent:
     """Aktualizacja zapisanego terminu: obowiązują nowe dane, ale pola, których nowe wyszukiwanie nie podało
     (np. cena widoczna tylko na jednej ze stron), zostają z poprzedniego zapisu. Liczba wolnych miejsc
     zawsze pochodzi z nowego odczytu - stara mogłaby być nieaktualna."""
     keep = ["date_end", "start_time", "track_layout", "price", "currency", "price_pln", "price_note",
             "seats_total", "lat", "lon"]
+    if ISSUE_ONE_DAY in new.issues:
+        keep.remove("date_end")
+    if ISSUE_NOISE_PRICE in new.issues:
+        keep = [f for f in keep if f not in ("price", "currency", "price_pln", "price_note")]
     upd = {f: getattr(old, f) for f in keep if getattr(new, f) is None and getattr(old, f) is not None}
     if upd.get("price") is not None and new.price is None:
         upd["currency"], upd["price_pln"] = old.currency, old.price_pln

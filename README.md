@@ -159,7 +159,8 @@ flowchart TD
         F[fetch_source<br/>requests / sample://] --> C[html_to_text<br/>usuwa ukryte elementy]
         C --> S[detect_injection + sanitize]
         S --> L[llm_extract<br/>treść jako dokument niezaufany]
-        L --> V[validate + normalize<br/>Pydantic, lista torów]
+        L --> P[page_dates<br/>daty i miejsca porównane ze stroną]
+        P --> V[validate + normalize<br/>Pydantic, lista torów]
         V --> D[deduplicate]
     end
 
@@ -328,6 +329,7 @@ trackday/
   tools/fetch.py            # pobieranie źródeł (SSRF, robots.txt, limity)
   tools/html_clean.py       # HTML -> tekst, usuwanie ukrytych elementów
   tools/security.py         # detekcja prompt injection, filtr wejścia, walidacja URL
+  tools/page_dates.py       # daty ze strony czytane przez kod: rok, daty spoza strony, dB, pominięte terminy
   tools/normalize.py        # normalizacja torów, deduplikacja
   tools/maps_link.py        # link do obiektu w Mapach Google -> współrzędne toru
   tools/images.py           # zrzuty ekranu: walidacja, zmniejszenie (terminy dodawane ręcznie)

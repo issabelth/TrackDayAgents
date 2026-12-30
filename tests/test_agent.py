@@ -6,6 +6,7 @@ walidację wyniku, normalizację, deduplikację i zapis do bazy.
 
 from datetime import date
 
+from trackday.agents import event_scout
 from trackday.agents.event_scout import EventScoutAgent, ScoutInput
 from trackday.config import Settings
 from trackday.evaluation import evaluate, load_golden
@@ -13,6 +14,7 @@ from trackday.llm import FakeLLM, LLMError
 from trackday.models import ExtractedEvent, ExtractionResult
 from trackday.sources import load_sources
 from trackday.storage.db import EventRepository
+from trackday.tools.fetch import FetchResult
 
 REF, GOLDEN = load_golden()
 ORG_BY_SOURCE = {"mototor": "MotoTor Events", "speedacademy": "Speed Academy", "trc": "Track Riders Club"}
@@ -76,7 +78,10 @@ def test_untrusted_content_is_wrapped_and_hidden_text_not_sent():
     assert any("prompt injection" in w for w in report.sources[0].warnings)
 
 
-def test_validation_rejects_and_repairs_bad_model_output():
+def test_validation_rejects_and_repairs_bad_model_output(monkeypatch):
+    page = "<p>1.06.2027 Tor Poznań</p><p>2.06.2027 Tor Kielce</p><p>3.06.2027 Brno</p>"
+    monkeypatch.setattr(event_scout, "fetch_source", lambda src, s: FetchResult(page, src.url, "text/html"))
+
     def responder(system, user):
         return ExtractionResult(events=[
             ev(date_start="2027-13-45", track="Tor Poznań"),                                   # zła data
@@ -167,4 +172,4 @@ def test_pasted_text_with_several_links_is_not_guessed():
                                 warnings=[], suspicious_instructions=False)
     agent, _ = make_agent(responder)
     report = agent.run(ScoutInput(pasted_text=text, reference_date=REF))
-    assert report.events == [] and "brak linku do wydarzenia" in report.sources[0].warnings[-1]
+    assert report.events == [] and any("brak linku do wydarzenia" in w for w in report.sources[0].warnings)
