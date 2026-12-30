@@ -1,8 +1,12 @@
 """Wczytywanie modelu lokalnego (Ollama) przed pierwszym pytaniem - bez sieci (atrapa requests)."""
 
+from types import SimpleNamespace
+
 import pytest
 import requests
+from streamlit.runtime.scriptrunner_utils.script_requests import ScriptRequests, ScriptRequestType
 
+from trackday import ui_common
 from trackday.llm import LLMError, ollama_loaded, ollama_warm_up
 
 
@@ -75,3 +79,18 @@ def test_warm_up_errors(monkeypatch, exc_or_status, message):
     monkeypatch.setattr(requests, "post", post)
     with pytest.raises(LLMError, match=message):
         ollama_warm_up("qwen2.5:7b")
+
+
+@pytest.mark.parametrize("fragment_ids, expected", [
+    (["f1"], ScriptRequestType.RERUN),  # odświeżenie fragmentu: prośba o przeładowanie całej strony
+    ([], ScriptRequestType.CONTINUE),   # przebieg całej strony: nic, żeby nie przerwać skryptu
+])
+def test_app_rerun_is_requested_without_exception(monkeypatch, fragment_ids, expected):
+    # st.rerun() rzuca RerunException, na którym zatrzymywał się debugger Visual Studio
+    requests_ = ScriptRequests()
+    ctx = SimpleNamespace(script_requests=requests_, fragment_ids_this_run=fragment_ids, query_string="",
+                          page_script_hash="p", cached_message_hashes=set(), context_info=None)
+    monkeypatch.setattr(ui_common, "get_script_run_ctx", lambda: ctx)
+    ui_common._request_app_rerun()
+    assert requests_._state == expected
+    assert requests_._rerun_data.fragment_id_queue == []

@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass, field
 
 import streamlit as st
+from streamlit.runtime.scriptrunner import RerunData, get_script_run_ctx
 
 from trackday.config import CLAUDE_MODELS, OLLAMA_PREFIX, Settings
 from trackday.llm import LLMError, is_local, list_ollama_models, ollama_loaded, ollama_warm_up
@@ -82,11 +83,28 @@ def model_ready(model_id: str, settings: Settings) -> bool:
     return False
 
 
+def _request_app_rerun() -> None:
+    """Przeładowanie całej strony po zakończeniu bieżącego odświeżenia fragmentu.
+
+    Odpowiednik st.rerun(), ale bez wyjątku RerunException w kodzie projektu, na którym zatrzymywał się
+    debugger VS: zgłoszenie odbiera sam Streamlit, gdy fragment się zakończy. Po wywołaniu trzeba od razu
+    wyjść z fragmentu - kolejne st.* przerwałoby go wyjątkiem.
+    """
+    ctx = get_script_run_ctx()
+    # Przy przebiegu całej strony nic nie zgłaszamy (przerwałoby to skrypt) - zrobi to kolejne odświeżenie fragmentu.
+    if ctx is None or ctx.script_requests is None or not ctx.fragment_ids_this_run:
+        return
+    ctx.script_requests.request_rerun(RerunData(
+        query_string=ctx.query_string, page_script_hash=ctx.page_script_hash,
+        cached_message_hashes=ctx.cached_message_hashes, context_info=ctx.context_info))
+
+
 @st.fragment(run_every="2s")
 def model_loading_notice(model_id: str, settings: Settings) -> None:
     """Komunikat „model się wczytuje”; gdy model jest gotowy - przeładowanie strony (włącza przycisk)."""
     if model_ready(model_id, settings):
-        st.rerun()  # cała strona: przycisk wysyłania przestaje być wyłączony
+        _request_app_rerun()  # cała strona: przycisk wysyłania przestaje być wyłączony
+        return
     name = model_id.removeprefix(OLLAMA_PREFIX)
     w = _warmups()[0].get(name)
     if w is not None and w.error:
