@@ -92,7 +92,7 @@ with st.sidebar:
     today = date.today()
     FILTER_DEFAULTS = {
         "f_range": (today, today + timedelta(days=365)), "f_weekdays": [], "f_price": (0, 2000),
-        "f_tracks": [], "f_orgs": [], "f_groups": [], "f_avail": False, "f_hide": False,
+        "f_tracks": [], "f_orgs": [], "f_groups": [], "f_avail": False, "f_hide": False, "f_reported": False,
     }
     for k, v in FILTER_DEFAULTS.items():
         st.session_state.setdefault(k, v)  # wartości domyślne w jednym miejscu (używa ich też „Wyczyść filtry”)
@@ -110,6 +110,9 @@ with st.sidebar:
     hide_missing = st.checkbox("Ukryj terminy, których nie ma już na stronie organizatora", key="f_hide",
                                help="Terminy są zapisywane na stałe. Jeśli kolejne wyszukiwanie nie znajdzie "
                                     "terminu na stronie (odwołany, zdjęty), zostaje on w bazie z adnotacją.")
+    only_reported = st.checkbox("Tylko do weryfikacji (zgłoszone jako błędne)", key="f_reported",
+                                help="Termin zgłaszasz w jego szczegółach przyciskiem „Zgłoś błędny termin”.")
+
     def clear_events() -> None:
         repo.clear()
         st.session_state.pop("report", None)
@@ -157,7 +160,7 @@ d_from, d_to = (d_range if isinstance(d_range, tuple) and len(d_range) == 2 else
 events = repo.list_events(date_from=d_from, date_to=d_to, max_price_pln=None if max_price >= 2000 else max_price,
                           min_price_pln=min_price or None, weekdays=weekdays or None,
                           tracks=track_filter or None, organizers=org_filter or None, only_available=only_available,
-                          hide_missing=hide_missing)
+                          hide_missing=hide_missing, only_reported=only_reported)
 n_saved = len(repo.list_events())
 days = group_by_day(events, set(group_filter) or None, only_available)
 events = [e for d in days for e in d.events]  # po filtrze grup
@@ -442,6 +445,8 @@ def active_filters() -> list[str]:
         out.append("z wolnymi miejscami")
     if hide_missing:
         out.append("bez zdjętych ze strony")
+    if only_reported:
+        out.append("do weryfikacji")
     return out
 
 
@@ -485,7 +490,8 @@ with tab_events:
                 alt=f"Wybory dnia {d.day:%d.%m.%Y} na torze {d.track}",
             )
 
-        @st.dialog("Szczegóły terminu", width="large")
+        # po zamknięciu okna strona się odświeża - w kalendarzu od razu widać zgłoszone terminy
+        @st.dialog("Szczegóły terminu", width="large", on_dismiss="rerun")
         def day_dialog(d: DayGroup) -> None:
             st.markdown(f"### :{colors[d.track]}[●] {d.track}")
             st.caption(f"{d.date_label()} · {', '.join(d.organizers)}")

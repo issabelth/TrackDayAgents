@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import streamlit as st
 from streamlit.runtime.scriptrunner import RerunData, get_script_run_ctx
 
-from trackday.config import CLAUDE_MODELS, OLLAMA_PREFIX, Settings
+from trackday.config import CLAUDE_MODELS, OLLAMA_PREFIX, Settings, get_settings
 from trackday.llm import LLMError, is_local, list_ollama_models, ollama_loaded, ollama_warm_up
 from trackday.models import TrackDayEvent
 from trackday.sources import load_sources
@@ -121,6 +121,24 @@ def default_model_index(model_ids: list[str], settings: Settings) -> int:
     return model_ids.index(settings.model) if settings.model in model_ids else 0
 
 
+def report_button(e: TrackDayEvent) -> None:
+    """„Zgłoś błędny termin” albo - dla zgłoszonego - znacznik „do weryfikacji” i cofnięcie zgłoszenia."""
+    repo = get_repo(str(get_settings().db_path))
+    # stan z bazy, a nie z ``e``: w oknie dialogowym po kliknięciu odświeża się tylko okno, ze starymi danymi
+    saved = repo.get_event(e.id)
+    if saved is None:
+        return
+    if saved.reported_at:
+        st.badge(f"Do weryfikacji od {saved.reported_at:%d.%m.%Y}", icon=":material/flag:", color="orange")
+        st.button("Cofnij zgłoszenie", key=f"report_{e.id}", icon=":material/undo:", type="tertiary",
+                  on_click=repo.set_reported, args=(e.id, False))
+    else:
+        st.button("Zgłoś błędny termin", key=f"report_{e.id}", icon=":material/flag:",
+                  on_click=repo.set_reported, args=(e.id, True),
+                  help="Oznacza termin jako „do weryfikacji”. Termin zostaje na liście, a oznaczenie "
+                       "przetrwa kolejne wyszukiwania. Możesz je cofnąć.")
+
+
 def event_details(e: TrackDayEvent) -> None:
     """Karta szczegółów terminu (cena, miejsca, zapisy, przejście do Meteorologa) - Poszukiwacz i Nawigator."""
     st.markdown(f"**{e.name}**" + (f" · {e.start_time}" if e.start_time else "")
@@ -137,6 +155,7 @@ def event_details(e: TrackDayEvent) -> None:
         st.page_link("app_pages/meteorolog.py", label="Sprawdź pogodę (Meteorolog)",
                      icon=":material/partly_cloudy_day:", query_params={"termin": e.id},
                      help="Otwiera stronę Meteorologa z tym terminem i torem.")
+        report_button(e)
     if e.first_seen and e.last_seen:
         st.caption(f"W bazie od {e.first_seen:%d.%m.%Y %H:%M} · ostatnio potwierdzony na stronie "
                    f"{e.last_seen:%d.%m.%Y %H:%M}")

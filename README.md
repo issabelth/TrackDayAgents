@@ -161,6 +161,8 @@ flowchart TD
         S --> L[llm_extract<br/>treść jako dokument niezaufany]
         L --> P[page_dates<br/>daty i miejsca porównane ze stroną]
         P --> V[validate + normalize<br/>Pydantic, lista torów]
+        P -. pominięta data lub cudza cena .-> R[drugie czytanie<br/>fragment albo podstrona terminu]
+        R --> V
         V --> D[deduplicate]
     end
 
@@ -174,6 +176,8 @@ flowchart TD
     DB -. kolejne etapy .-> A3[Agent 3 Meteorolog]
     DB -. kolejne etapy .-> A4[Agent 4 Strażnik Miejsc]
 ```
+
+**Zgłaszanie błędów:** w szczegółach terminu jest przycisk „Zgłoś błędny termin”. Termin dostaje oznaczenie „do weryfikacji” (flaga w kalendarzu i na liście, filtr w panelu bocznym), które zachowują kolejne wyszukiwania; zgłoszenie można cofnąć.
 
 Przepływ: UI tworzy `ScoutInput` → agent dla każdego źródła wykonuje kroki 1–5 → wyniki ze wszystkich źródeł są
 deduplikowane → `ScoutReport` trafia do SQLite i do UI. Błąd jednego źródła (np. niedostępna strona, błąd API)

@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS events (
     data          TEXT NOT NULL,          -- pełny JSON TrackDayEvent
     first_seen    TEXT NOT NULL,
     last_seen     TEXT NOT NULL,
-    missing_since TEXT                    -- od kiedy terminu nie ma na stronie źródła (NULL = jest)
+    missing_since TEXT,                   -- od kiedy terminu nie ma na stronie źródła (NULL = jest)
+    reported_at   TEXT                    -- kiedy użytkownik zgłosił termin jako błędny (NULL = niezgłoszony)
 );
 CREATE INDEX IF NOT EXISTS idx_events_date ON events(date_start);
 
@@ -77,6 +78,15 @@ class UpsertResult:
     ids: list[str] = field(default_factory=list)  # id w bazie, w kolejności zapisywanych terminów
 
 
+def _event_from_row(row: tuple) -> TrackDayEvent:
+    """(data, first_seen, last_seen, missing_since, reported_at) -> termin; daty z kolumn mają pierwszeństwo."""
+    data, first, last, missing, reported = row
+    return TrackDayEvent.model_validate_json(data).model_copy(update={
+        "first_seen": datetime.fromisoformat(first), "last_seen": datetime.fromisoformat(last),
+        "missing_since": datetime.fromisoformat(missing) if missing else None,
+        "reported_at": datetime.fromisoformat(reported) if reported else None})
+
+
 class EventRepository:
     def __init__(self, path: Path | str):
         self.path = str(path)
@@ -86,8 +96,9 @@ class EventRepository:
         with self._conn() as c:
             c.executescript(SCHEMA)
             cols = {r[1] for r in c.execute("PRAGMA table_info(events)")}
-            if "missing_since" not in cols:  # baza z wcześniejszej wersji aplikacji
-                c.execute("ALTER TABLE events ADD COLUMN missing_since TEXT")
+            for col in ("missing_since", "reported_at"):
+                if col not in cols:  # baza z wcześniejszej wersji aplikacji
+                    c.execute(f"ALTER TABLE events ADD COLUMN {col} TEXT")
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
@@ -177,6 +188,13 @@ class EventRepository:
                        len(report.events), report.model_dump_json()))
         return res
 
+    def set_reported(self, event_id: str, reported: bool) -> None:
+        """Zgłoszenie terminu przez użytkownika jako błędnego („do weryfikacji”) albo cofnięcie zgłoszenia.
+        Kolumny nie zmienia zapis wyników agenta, więc kolejne wyszukiwania zachowują zgłoszenie."""
+        with self._conn() as c:
+            c.execute("UPDATE events SET reported_at = ? WHERE id = ?",
+                      (datetime.now().isoformat(timespec="seconds") if reported else None, event_id))
+
     def clear(self) -> None:
         """Usuwa zebrane terminy i przebiegi agenta. Lista źródeł zostaje."""
         with self._conn() as c:
@@ -250,11 +268,11 @@ class EventRepository:
                     max_price_pln: float | None = None, tracks: list[str] | None = None,
                     organizers: list[str] | None = None, only_available: bool = False,
                     min_price_pln: float | None = None, weekdays: list[int] | None = None,
-                    hide_missing: bool = False) -> list[TrackDayEvent]:
+                    hide_missing: bool = False, only_reported: bool = False) -> list[TrackDayEvent]:
         """``weekdays`` - dni tygodnia jak w ``date.weekday()`` (0 = poniedziałek … 6 = niedziela).
         Wydarzenie kilkudniowe pasuje do zakresu dat i dni tygodnia, jeśli pasuje którykolwiek jego dzień.
         Filtry ceny nie odrzucają terminów bez ceny (lepiej je pokazać niż przeoczyć)."""
-        sql = "SELECT data, first_seen, last_seen, missing_since FROM events WHERE 1=1"
+        sql = "SELECT data, first_seen, last_seen, missing_since, reported_at FROM events WHERE 1=1"
         args: list = []
         if date_from:
             sql += " AND COALESCE(date_end, date_start) >= ?"
@@ -278,29 +296,24 @@ class EventRepository:
             sql += " AND (seats_left IS NULL OR seats_left > 0)"
         if hide_missing:
             sql += " AND missing_since IS NULL"
+        if only_reported:
+            sql += " AND reported_at IS NOT NULL"
         sql += " ORDER BY date_start, track"
         out = []
         with self._conn() as c:
-            for data, first, last, missing in c.execute(sql, args):
-                ev = TrackDayEvent.model_validate_json(data)
+            for row in c.execute(sql, args):
+                ev = _event_from_row(row)
                 if weekdays and not _on_weekdays(ev, set(weekdays)):
                     continue
-                out.append(ev.model_copy(update={
-                    "first_seen": datetime.fromisoformat(first), "last_seen": datetime.fromisoformat(last),
-                    "missing_since": datetime.fromisoformat(missing) if missing else None}))
+                out.append(ev)
         return out
 
     def get_event(self, event_id: str) -> TrackDayEvent | None:
         """Jeden termin po id (np. szczegóły terminu wskazanego przez Nawigatora)."""
         with self._conn() as c:
-            row = c.execute("SELECT data, first_seen, last_seen, missing_since FROM events WHERE id = ?",
-                            (event_id,)).fetchone()
-        if not row:
-            return None
-        data, first, last, missing = row
-        return TrackDayEvent.model_validate_json(data).model_copy(update={
-            "first_seen": datetime.fromisoformat(first), "last_seen": datetime.fromisoformat(last),
-            "missing_since": datetime.fromisoformat(missing) if missing else None})
+            row = c.execute("SELECT data, first_seen, last_seen, missing_since, reported_at FROM events "
+                            "WHERE id = ?", (event_id,)).fetchone()
+        return _event_from_row(row) if row else None
 
     def distinct(self, column: str) -> list[str]:
         if column not in ("track", "organizer"):

@@ -150,6 +150,8 @@ class TrackDayEvent(BaseModel):
     first_seen: datetime | None = None
     last_seen: datetime | None = None
     missing_since: datetime | None = None
+    # Kiedy użytkownik zgłosił termin jako błędny („do weryfikacji”); None = niezgłoszony.
+    reported_at: datetime | None = None
 
     @field_validator("url")
     @classmethod

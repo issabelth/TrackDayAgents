@@ -6,7 +6,7 @@ Przepływ dla każdego źródła:
     fetch_source -> [tryb podstron: find_detail_links -> fetch_detail dla każdej podstrony]
     -> html_to_text (+ extract_variants: warianty sesja × grupa ze sklepu) -> detect_injection -> sanitize -> (chunking)
     -> LLM (structured output: ExtractionResult) -> sprawdzenie dat, miejsc i cen ze stroną (PageDates)
-    -> walidacja/normalizacja -> TrackDayEvent
+    -> walidacja/normalizacja -> TrackDayEvent -> [drugie czytanie: daty ze strony, których model nie zwrócił]
 Na końcu: deduplikacja między źródłami i (opcjonalnie) zapis do SQLite.
 """
 
@@ -21,7 +21,8 @@ from urllib.parse import urljoin
 from pydantic import BaseModel, Field, ValidationError
 
 from trackday.agents.base import BaseAgent
-from trackday.agents.prompts import EVENT_SCOUT_SYSTEM, EVENT_SCOUT_USER_TEMPLATE, MANUAL_IMPORT_USER_TEMPLATE
+from trackday.agents.prompts import (
+    EVENT_SCOUT_REREAD_TEMPLATE, EVENT_SCOUT_SYSTEM, EVENT_SCOUT_USER_TEMPLATE, MANUAL_IMPORT_USER_TEMPLATE)
 from trackday.config import Settings, get_settings
 from trackday.llm import LLMError, StructuredLLM
 from trackday.models import (
@@ -40,10 +41,13 @@ from trackday.tools.fetch import FetchError, fetch_source, fetch_url
 from trackday.tools.images import PreparedImage
 from trackday.tools.html_clean import extract_links, html_to_text, split_into_chunks
 from trackday.tools.normalize import (
-    ISSUE_NOISE_PRICE, ISSUE_ONE_DAY, build_tracks, deduplicate, default_track_defs, event_id, match_track)
-from trackday.tools.page_dates import PageDates, is_sold_out, number_used_otherwise
+    ISSUE_FOREIGN_PRICE, ISSUE_NOISE_PRICE, ISSUE_ONE_DAY, build_tracks, deduplicate, default_track_defs, event_id, match_track)
+from trackday.tools.page_dates import PageDate, PageDates, is_sold_out, number_used_otherwise, price_in_block
 from trackday.tools.variants import extract_variants
 from trackday.tools.security import detect_injection, same_site, sanitize_text, wrap_untrusted
+
+# Ile pominiętych terminów jednego źródła agent czyta drugi raz (każdy to osobne zapytanie do modelu)
+MAX_REREAD = 15
 
 # Przybliżone kursy do przeliczeń w PoC (do zastąpienia API kursów walut).
 FX_TO_PLN = {"PLN": 1.0, "EUR": 4.30, "CZK": 0.17, "HUF": 0.011}
@@ -296,11 +300,106 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 if filled:
                     converted.issues.append("link uzupełniony z treści (jedyny link w tekście)")
                 events.append(converted)
+        if extracted and not detail_mode and src.kind != "text":
+            for label, dates, evs in checked:
+                found = self._reread_missing(src, label, dates, evs, data, sr, report)
+                evs.extend(found)
+                events.extend(found)
+                self._recheck_prices(src, label, dates, evs, data, sr, report)
         sr.valid_events = len(events)
         report.steps.append(AgentStep(tool="validate",
                                       detail=f"{src.name}: {len(events)} poprawnych, {sr.rejected_events} odrzuconych."))
         self._check_completeness(src, checked, detail_mode, sr, report)
         return sr, events
+
+    def _reread_missing(self, src: Source, label: str, dates: PageDates, events: list[TrackDayEvent],
+                        data: ScoutInput, sr: SourceReport, report: ScoutReport) -> list[TrackDayEvent]:
+        """Drugie czytanie: dla każdej pominiętej daty model dostaje tylko fragment strony o tym terminie.
+
+        Mały model gubi pojedyncze terminy w długiej liście. Gdy przy dacie nie ma toru, a jest link do podstrony
+        terminu, czytana jest podstrona (miejsce bywa podane dopiero tam).
+        """
+        missing = dates.missing_dates([(e.date_start, e.date_end, e.track) for e in events])
+        found: list[TrackDayEvent] = []
+        robots: dict = {}
+        base = src.base_url or src.url
+        for p in missing[:MAX_REREAD]:
+            text, link = dates.excerpt(p), next(iter(dates.near_links(p)), None)
+            # gdy użytkownik podał wzorzec podstron, agent nie wchodzi na inne
+            page = dates.own_page(p) if not p.tracks and not src.detail_link_pattern else None
+            if page and page.startswith(("http://", "https://")) and same_site(page, base):
+                try:
+                    if robots:
+                        time.sleep(self.settings.crawl_delay_s)
+                    fetched = fetch_url(page, self.settings, robots)
+                    sr.detail_pages += 1
+                    _, full, hidden, _, _ = self._clean_page(f"{src.name} → {page}", fetched.content,
+                                                             fetched.final_url, sr, report)
+                    if detect_injection(full) or detect_injection(hidden):
+                        sr.suspicious_content = True
+                        sr.warnings.append(f"{page}: wykryto podejrzane fragmenty (możliwy prompt injection).")
+                    about = PageDates(full, data.reference_date, getattr(self, "_tracks", None)).text_about(p.start)
+                    if about:
+                        text, link = about, fetched.final_url
+                except FetchError as e:
+                    sr.warnings.append(f"Nie pobrano podstrony {page}: {e}")
+            if ev := self._reread_one(src, label, dates, p, text, link, data, sr, report):
+                found.append(ev)
+        if missing:
+            report.steps.append(AgentStep(
+                tool="reread_missing", ok=len(found) == len(missing),
+                detail=f"{src.name}: drugie czytanie {min(len(missing), MAX_REREAD)} pominiętych terminów, "
+                       f"odczytano {len(found)}."))
+        return found
+
+    def _recheck_prices(self, src: Source, label: str, dates: PageDates, events: list[TrackDayEvent],
+                        data: ScoutInput, sr: SourceReport, report: ScoutReport) -> None:
+        """Cena, której nie ma przy danym terminie, pochodzi z sąsiedniego - termin jest czytany osobno.
+        Gdy i to nie da ceny stojącej przy terminie, zostaje on bez ceny."""
+        wrong = dates.foreign_prices([(e.date_start, e.date_end, e.track, e.price) for e in events])
+        fixed = 0
+        for n, (i, p) in enumerate(wrong):
+            e = events[i]
+            again = self._reread_one(src, label, dates, p, dates.excerpt(p), None, data, sr, report) \
+                if n < MAX_REREAD else None
+            if again is not None and again.price is not None and price_in_block(p.block, again.price):
+                e.issues.append(f"cena poprawiona według strony (model podał {e.price:g})")
+                e.price, e.currency = again.price, again.currency
+                e.price_pln, e.price_note = again.price_pln, again.price_note
+                fixed += 1
+            else:
+                e.issues.append(ISSUE_FOREIGN_PRICE)
+                e.price = e.currency = e.price_pln = e.price_note = None
+                sr.warnings.append(f"{label}: nie udało się odczytać ceny terminu {dates.describe(p)}")
+        if wrong:
+            report.steps.append(AgentStep(
+                tool="recheck_prices", ok=fixed == len(wrong),
+                detail=f"{src.name}: {len(wrong)} cen z innego terminu, poprawiono {fixed}."))
+
+    def _reread_one(self, src: Source, label: str, dates: PageDates, p: PageDate, text: str, link: str | None,
+                    data: ScoutInput, sr: SourceReport, report: ScoutReport) -> TrackDayEvent | None:
+        limit = getattr(self.llm, "max_chunk_chars", None) or self.settings.max_chunk_chars
+        user = EVENT_SCOUT_REREAD_TEMPLATE.format(
+            reference_date=data.reference_date.isoformat(), source_name=label,
+            organizer=src.organizer or "nieznany", event_date=p.label, document=wrap_untrusted(text[:limit], label))
+        sr.chars_sent_to_llm += len(user)
+        try:
+            result = self.llm.extract(EVENT_SCOUT_SYSTEM, user, ExtractionResult)
+        except LLMError as e:  # terminy z pierwszego czytania zostają
+            sr.warnings.append(f"Drugie czytanie terminu {p.label}: {e}")
+            return None
+        report.input_tokens += result.input_tokens
+        report.output_tokens += result.output_tokens
+        for ev in result.parsed.events:
+            sr.raw_events += 1
+            if not (ev.url or "").strip():
+                ev.url = link
+            converted, _ = self._to_event(ev, src, src.base_url or None, data.reference_date, dates=dates)
+            if converted is not None and (converted.date_start, converted.date_end) == (p.start, p.end):
+                converted.issues.append("odczytano w drugim czytaniu strony")
+                return converted
+            sr.rejected_events += 1
+        return None
 
     @staticmethod
     def _check_completeness(src: Source, checked: list[tuple[str, PageDates, list[TrackDayEvent]]],
@@ -310,7 +409,8 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
         for label, dates, events in checked:
             if detail_mode and events:
                 continue  # podstrona opisuje jedno wydarzenie; inne daty to np. „zobacz też”
-            missing = dates.missing([(e.date_start, e.date_end, e.track) for e in events])
+            missing = [dates.describe(p)
+                       for p in dates.missing_dates([(e.date_start, e.date_end, e.track) for e in events])]
             if missing:
                 skipped += len(missing)
                 sr.warnings.append(f"{label}: na stronie są daty bez odczytanego terminu ({len(missing)}) - sprawdź "

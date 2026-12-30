@@ -66,6 +66,7 @@ _VAGUE_RX = re.compile(
     r"(?:weekend|poniedział|wtor|śro|czwart|piąt|sobot|niedziel)|\b(?:jutro|pojutrze|za tydzień)\b|"
     r"\b(?:first|last|next)[ \t]+(?:weekend|saturday|sunday)", re.I)
 _NOISE_RX = re.compile(r"(?<![\d.,])(\d{2,3})[ \t]*db\b", re.I)
+_ACCOUNT_RX = re.compile(r"log-?in|logowanie|zaloguj|register|rejestracja|koszyk|basket|cart", re.I)
 _SOLD_OUT_RX = re.compile(r"wyprzedan|brak (?:wolnych )?miejsc|sold[ -]?out|ausverkauft", re.I)
 
 
@@ -199,6 +200,13 @@ def _tracks_in(text: str, tracks: tuple[Track, ...]) -> set[str]:
     return {t.name for t in tracks for a in t.aliases if len(a) >= 4 and re.search(rf"\b{re.escape(a)}\b", folded)}
 
 
+def _lines_above(text: str, prev_stop: int, line_start: int) -> list[str]:
+    """Do 2 linii nad datą, bez linii z poprzednią datą (jej reszta opisuje poprzedni termin)."""
+    if prev_stop:
+        prev_stop = text.find("\n", prev_stop) + 1 or len(text)
+    return text[prev_stop:line_start].splitlines()[-2:] if line_start > prev_stop else []
+
+
 def _describe(found: list[PageDate], text: str, plain: str, tracks: tuple[Track, ...]) -> None:
     """Dopisuje do każdej daty tekst do następnej daty oraz tory wymienione tuż obok."""
     positions = sorted({p.pos for p in found})
@@ -212,7 +220,7 @@ def _describe(found: list[PageDate], text: str, plain: str, tracks: tuple[Track,
         around = plain[max(line_a, prev_stop):min(line_b, nxt)]
         p.near, p.tracks = _fold(around), _tracks_in(around, tracks)
         if not p.tracks:  # tor w sąsiednich liniach: do 2 wyżej i 3 niżej, bez wchodzenia w inny termin
-            above = plain[prev_stop:line_a].splitlines()[-2:] if line_a > prev_stop else []
+            above = _lines_above(plain, prev_stop, line_a)
             below = plain[line_b:nxt].splitlines()[:4] if nxt > line_b else []
             around = "\n".join([*above, around, *below])
             p.near, p.tracks = _fold(around), _tracks_in(around, tracks)
@@ -236,6 +244,24 @@ def number_used_otherwise(text: str, n: int, what: str) -> bool:
         rx = (rf"(?<![\d.,]){n}[ \t]*(?:/[ \t]*\d+|(?:\w+[ \t]+)?(?:miejsc|spots?|seats?|places?))"
               rf"|(?:miejsc\w*|spots?|seats?)[^\d\n]{{0,15}}{n}(?![\d.,]\d|[ \t]*db)")
     return re.search(rx, text, re.I) is not None
+
+
+_NUMBER = r"(?<![\d.,])(?:\d{1,3}(?:[ \u00a0.,]\d{3})+|\d+)(?:[.,]\d{1,2})?(?![\d])"
+_AMOUNT_RX = re.compile(rf"{_NUMBER}\s*(?:zł|pln|eur|€|czk|huf)|€\s*{_NUMBER}", re.I)
+
+
+def _to_number(text: str) -> float:
+    """„1,222.00”, „1 260,00”, „1090” -> liczba (ostatni separator z 1-2 cyframi to grosze)."""
+    m = re.fullmatch(r"(.*?)(?:[.,](\d{1,2}))?", text)
+    return float(re.sub(r"\D", "", m.group(1)) + "." + (m.group(2) or "0"))
+
+
+def price_in_block(block: str, price: float) -> bool | None:
+    """Czy cena stoi przy tym terminie; None - przy terminie nie ma żadnych cen, więc nie da się sprawdzić."""
+    plain = _LINK_RX.sub(" ", block)
+    if not _AMOUNT_RX.search(plain):
+        return None
+    return any(abs(_to_number(n) - price) < 0.01 for n in re.findall(_NUMBER, _NOISE_RX.sub(" ", plain)))
 
 
 def is_sold_out(block: str) -> bool:
@@ -336,15 +362,65 @@ class PageDates:
             return cands[0], "data przy linku"
         return None, ""
 
-    def missing(self, events: list[tuple[date, date | None, str]]) -> list[str]:
+    def missing_dates(self, events: list[tuple[date, date | None, str]]) -> list[PageDate]:
         """Przyszłe terminy ze strony, których nie ma wśród ``events`` (początek, koniec, tor)."""
-        out: dict[str, None] = {}
+        spans = {(p.start, p.end) for p in self.dates}
+        out: dict[str, PageDate] = {}
         for p in self.dates:
             if p.start < self.ref:
                 continue
-            if any(p.names(t, t) if p.tracks and self.names_tracks else p.end is None or e == p.end
+            # termin dwudniowy nie zastępuje jednodniowego z tego samego dnia, jeśli strona podaje oba
+            if any((e == p.end or (p.end is None and (s, e) not in spans))
+                   and (not (p.tracks and self.names_tracks) or p.names(t, t))
                    for s, e, t in events if s == p.start):
                 continue
-            where = next(iter(p.tracks)) if len(p.tracks) == 1 else None
-            out.setdefault(p.label + (f" {where}" if where else ""), None)
-        return list(out)
+            out.setdefault(self.describe(p), p)
+        return list(out.values())
+
+    def at(self, start: date, end: date | None, track: str) -> PageDate | None:
+        """Miejsce na stronie opisujące termin; None, gdy tego dnia jest kilka różnych i nie wiadomo, które."""
+        cands = [p for p in self.dates if (p.start, p.end) == (start, end)]
+        named = [p for p in cands if p.names(track, track)] or cands
+        return named[0] if len({(tuple(sorted(p.tracks)), p.block) for p in named}) == 1 else None
+
+    def foreign_prices(self, events: list[tuple[date, date | None, str, float | None]]) -> list[tuple[int, PageDate]]:
+        """Numery terminów z ceną, której przy nich na stronie nie ma (model przepisał ją z innego terminu).
+
+        Tylko dla stron, na których cena stoi po dacie: tam zgadza się ona dla zdecydowanej większości terminów.
+        """
+        wrong, right = [], 0
+        for i, (start, end, track, price) in enumerate(events):
+            p = self.at(start, end, track) if price is not None else None
+            ok = price_in_block(p.block, price) if p else None
+            if ok:
+                right += 1
+            elif ok is False:
+                wrong.append((i, p))
+        return wrong if right >= 2 and right >= 3 * len(wrong) else []
+
+    @staticmethod
+    def describe(p: PageDate) -> str:
+        return p.label + (f" {next(iter(p.tracks))}" if len(p.tracks) == 1 else "")
+
+    def own_page(self, p: PageDate) -> str | None:
+        """Podstrona terminu: link przy dacie, który nie występuje przy innych terminach (i nie jest logowaniem)."""
+        return next((u for u in self.near_links(p) if self._own_link(p, u) and not _ACCOUNT_RX.search(u)), None)
+
+    def near_links(self, p: PageDate) -> list[str]:
+        """Linki z linii z datą i 4 następnych (bez wchodzenia w kolejny termin)."""
+        return re.findall(r"\[link: ([^\]\s]+)\]", "\n".join(p.block.split("\n")[:5]))
+
+    def excerpt(self, p: PageDate) -> str:
+        """Fragment strony o jednym terminie: dwie linie przed datą (bywa tam tytuł) i tekst do następnej daty."""
+        prev_stop = max((q.stop for q in self.dates if q.pos < p.pos), default=0)
+        line_a = self.text.rfind("\n", 0, p.pos) + 1
+        above = _lines_above(self.text, prev_stop, line_a)
+        head = self.text[max(line_a, prev_stop):p.pos]
+        return "\n".join([*above, head + p.block[:2000]])
+
+    def text_about(self, start: date) -> str | None:
+        """Tekst podstrony bez końcówki o innych terminach („podobne produkty”); None, gdy nie ma na niej tej daty."""
+        first = next((p.pos for p in self.dates if p.start == start), None)
+        if first is None:
+            return None
+        return self.text[:next((p.pos for p in self.dates if p.pos > first and p.start != start), len(self.text))]

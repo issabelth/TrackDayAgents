@@ -72,6 +72,19 @@ Wyodrębnij wszystkie torowania motocyklowe z poniższego dokumentu.
 {document}
 """
 
+# Drugie czytanie: termin, którego data jest na stronie, a którego model nie zwrócił za pierwszym razem.
+EVENT_SCOUT_REREAD_TEMPLATE = """\
+Data referencyjna (dzisiaj): {reference_date}
+Źródło: {source_name}
+Organizator strony (jeśli znany): {organizer}
+Poniższy fragment dotyczy terminu {event_date}. Zwróć tylko to jedno wydarzenie, jeśli jest to jazda
+motocyklem lub pit bike'iem (track day, trening, szkolenie); inaczej zwróć pustą listę.
+W polu track wpisz miejsce jazdy podane w treści - także halę z nazwą miejscowości (np. „Hala Bytom").
+Gdy treść nie podaje miejsca, zwróć pustą listę - nie zgaduj.
+
+{document}
+"""
+
 
 # ===========================================================================
 # Agent 3 - Meteorolog (Weather Agent)
