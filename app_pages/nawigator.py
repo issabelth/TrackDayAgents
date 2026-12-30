@@ -20,7 +20,8 @@ from trackday.config import get_settings
 from trackday.llm import create_llm, is_local
 from trackday.models import EventRoute, NavigationAnswer, NavigationQuery, NavigationReport, NavigatorInput
 from trackday.tools.geo import ATTRIBUTION, departure_time, format_duration
-from trackday.ui_common import default_model_index, event_details, get_repo, model_options
+from trackday.ui_common import default_model_index, event_details, get_repo, model_loading_notice, model_options, \
+    model_ready
 
 settings = get_settings()
 repo = get_repo(str(settings.db_path))
@@ -149,6 +150,7 @@ with st.sidebar:
                               "darmowe; Claude wymaga klucza API.")
     api_key = settings.api_key or st.text_input("ANTHROPIC_API_KEY (tylko dla modeli Claude)", type="password",
                                                 key="nav_api_key", help="Klucz nie jest zapisywany.")
+    ready = model_ready(model, settings)  # model lokalny spoza pamięci wczytuje się w tle
     ref_date = st.date_input("Data referencyjna („dziś”)", value=date.today(), key="nav_ref_date",
                              help="Względem niej agent rozumie „w czerwcu”, „w sobotę” i wybiera nadchodzące terminy.")
     st.caption(ATTRIBUTION)
@@ -162,6 +164,8 @@ tab_check, tab_about = st.tabs(["Sprawdź dojazd", "O agencie"])
 tracks = [t.name for t in repo.list_tracks()]
 
 with tab_check:
+    if not ready:
+        model_loading_notice(model, settings)
     mode = st.segmented_control(
         "Jak chcesz zapytać?", [ASK, FORM], default=ASK, required=True, key="nav_mode",
         help="Pytanie: agent sam odczyta miejsce startu, tor, limit, daty i godzinę. Formularz: wypełniasz pola, "
@@ -188,7 +192,8 @@ with tab_check:
             max_h = c5.number_input("Maks. godzin jazdy", min_value=0.5, value=None, step=0.5, key="nav_max_h")
             d_from = c6.date_input("Terminy od", value=None, key="nav_from", format="DD.MM.YYYY")
             d_to = c7.date_input("Terminy do", value=None, key="nav_to", format="DD.MM.YYYY")
-        submitted = st.form_submit_button("Sprawdź", type="primary", icon=":material/route:")
+        submitted = st.form_submit_button("Sprawdź", type="primary", icon=":material/route:", disabled=not ready,
+                                          help=None if ready else "Poczekaj, aż model się wczyta.")
 
     if submitted:
         data = NavigatorInput(question=question.strip(), reference_date=ref_date, origin=origin.strip() or None,

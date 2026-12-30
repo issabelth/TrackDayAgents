@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from dataclasses import dataclass, field
+
 import streamlit as st
 
 from trackday.config import CLAUDE_MODELS, OLLAMA_PREFIX, Settings
-from trackday.llm import list_ollama_models
+from trackday.llm import LLMError, is_local, list_ollama_models, ollama_loaded, ollama_warm_up
 from trackday.models import TrackDayEvent
 from trackday.sources import load_sources
 from trackday.storage.db import EventRepository
@@ -25,6 +29,74 @@ def model_options(ollama_url: str) -> dict[str, str]:
     """Modele lokalne (Ollama, darmowe) + modele Claude (płatne API)."""
     local = {f"{OLLAMA_PREFIX}{m}": f"{m} (lokalnie, za darmo)" for m in list_ollama_models(ollama_url)}
     return local | CLAUDE_MODELS
+
+
+# ---------------------------------------------------------------- wczytywanie modelu lokalnego
+WARMUP_RETRY_S = 30  # po błędzie (np. Ollama wyłączona) kolejna próba nie częściej niż co tyle sekund
+
+
+@dataclass
+class _Warmup:
+    started: float = field(default_factory=time.time)
+    thread: threading.Thread | None = None
+    error: str | None = None
+    done: float | None = None  # kiedy wczytanie się udało
+
+
+@st.cache_resource
+def _warmups() -> tuple[dict[str, _Warmup], threading.Lock]:
+    """Wspólne dla wszystkich sesji: jeden wątek wczytujący na model, nawet gdy otwarto kilka stron."""
+    return {}, threading.Lock()
+
+
+def _warm(w: _Warmup, name: str, settings: Settings) -> None:
+    try:
+        ollama_warm_up(name, settings.ollama_url, settings.ollama_num_ctx)
+        w.done = time.time()
+    except LLMError as e:
+        w.error = str(e)
+
+
+def model_ready(model_id: str, settings: Settings) -> bool:
+    """Czy model może od razu odpowiadać. Model lokalny spoza pamięci zaczyna się wczytywać w tle.
+
+    Interfejs i dane z bazy są dostępne od razu - czeka tylko wysyłanie pytań do agenta.
+    """
+    if not model_id or not is_local(model_id):
+        return True  # Claude (API) nie wymaga wczytywania
+    name = model_id.removeprefix(OLLAMA_PREFIX)
+    if ollama_loaded(name, settings.ollama_url, settings.ollama_num_ctx):
+        return True
+    state, lock = _warmups()
+    with lock:
+        w = state.get(name)
+        if w is not None and w.done and time.time() - w.done < 60 and ollama_loaded(name, settings.ollama_url):
+            return True  # właśnie wczytany z mniejszym oknem kontekstu (limit Ollamy) - bez pętli wczytywania
+        running = w is not None and w.thread is not None and w.thread.is_alive()
+        # nowe wczytanie: pierwszy raz, po wyładowaniu modelu przez Ollamę albo (po błędzie) co WARMUP_RETRY_S
+        if w is None or (not running and (w.error is None or time.time() - w.started > WARMUP_RETRY_S)):
+            w = state[name] = _Warmup()
+            w.thread = threading.Thread(target=_warm, args=(w, name, settings), daemon=True,
+                                        name=f"ollama-warmup-{name}")
+            w.thread.start()
+    return False
+
+
+@st.fragment(run_every="2s")
+def model_loading_notice(model_id: str, settings: Settings) -> None:
+    """Komunikat „model się wczytuje”; gdy model jest gotowy - przeładowanie strony (włącza przycisk)."""
+    if model_ready(model_id, settings):
+        st.rerun()  # cała strona: przycisk wysyłania przestaje być wyłączony
+    name = model_id.removeprefix(OLLAMA_PREFIX)
+    w = _warmups()[0].get(name)
+    if w is not None and w.error:
+        st.warning(f"Nie udało się wczytać modelu {name}: {w.error} Kolejna próba za chwilę - możesz też wybrać "
+                   "inny model.", icon=":material/error:")
+    else:
+        waited = f" ({time.time() - w.started:.0f} s)" if w else ""
+        st.info(f"Wczytuję model **{name}** do pamięci{waited} - pierwsze pytanie po uruchomieniu lub po kilku "
+                "minutach przerwy. Dane możesz już przeglądać; wysyłanie pytań włączy się samo.",
+                icon=":material/hourglass_top:")
 
 
 def default_model_index(model_ids: list[str], settings: Settings) -> int:

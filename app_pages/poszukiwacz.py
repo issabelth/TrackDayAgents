@@ -24,7 +24,8 @@ from trackday.tools.normalize import (COL_ALIASES, COL_COORDS, COL_COUNTRY, COL_
                                       event_id, track_row, tracks_from_rows)
 from trackday.views import (MONTHS, WEEKDAYS, DayGroup, all_groups, by_date, chip_label, day_key, group_by_day,
                             month_weeks, overlaps, period_title, shift_month, track_colors, week_of)
-from trackday.ui_common import default_model_index, event_details, get_repo, model_options
+from trackday.ui_common import default_model_index, event_details, get_repo, model_loading_notice, model_options, \
+    model_ready
 
 # Animacja ładowania na środku okna głównego, zanim pojawią się dane (pierwsze uruchomienie: baza, lista modeli
 # z Ollamy). Kontener znika (loading.empty()) tuż przed wyświetleniem właściwej treści strony.
@@ -69,9 +70,14 @@ with st.sidebar:
         ref_date = st.date_input("Data referencyjna", value=date.today(),
                                  help="Względem niej agent uzupełnia brakujący rok w datach.")
 
+        ready = model_ready(model, settings)  # model lokalny spoza pamięci wczytuje się w tle
         run_clicked = st.form_submit_button("Szukaj terminów (uruchom agenta)", type="primary",
-                                            icon=":material/search:", width="stretch")
+                                            icon=":material/search:", width="stretch", disabled=not ready,
+                                            help=None if ready else "Poczekaj, aż model się wczyta.")
         st.caption("Ctrl+Enter w polu tekstowym też uruchamia wyszukiwanie.")
+
+    if not ready:
+        model_loading_notice(model, settings)
 
     def load_demo(reference_date: date) -> None:
         events = golden_as_events()

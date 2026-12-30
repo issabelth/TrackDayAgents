@@ -191,6 +191,46 @@ class OllamaLLM:
                          output_tokens=data.get("eval_count", 0))
 
 
+def _full_name(model: str) -> str:
+    return model if ":" in model else model + ":latest"
+
+
+def ollama_loaded(model: str, base_url: str = "http://localhost:11434", num_ctx: int | None = None) -> bool:
+    """Czy model jest już w pamięci Ollamy (i z oknem kontekstu nie mniejszym niż num_ctx).
+
+    Model wczytany z mniejszym num_ctx Ollama wczytałaby ponownie przy pierwszym zapytaniu agenta.
+    """
+    import requests
+
+    try:
+        running = requests.get(f"{_ollama_base(base_url)}/api/ps", timeout=2).json().get("models", [])
+    except (requests.RequestException, ValueError):
+        return False
+    for m in running:
+        if _full_name(m.get("name") or m.get("model") or "") == _full_name(model):
+            ctx = m.get("context_length")
+            return num_ctx is None or not ctx or ctx >= num_ctx
+    return False
+
+
+def ollama_warm_up(model: str, base_url: str = "http://localhost:11434", num_ctx: int = 16384,
+                   timeout_s: int = 600) -> None:
+    """Wczytuje model do pamięci (puste zapytanie) z tym samym num_ctx, którego używają agenci."""
+    import requests
+
+    try:
+        resp = requests.post(f"{_ollama_base(base_url)}/api/generate", timeout=timeout_s,
+                             json={"model": model, "prompt": "", "options": {"num_ctx": num_ctx}})
+    except requests.ConnectionError as e:
+        raise LLMError("Brak połączenia z Ollamą - uruchom aplikację Ollama.") from e
+    except requests.Timeout as e:
+        raise LLMError(f"Model nie wczytał się w {timeout_s} s.") from e
+    if resp.status_code == 404:
+        raise LLMError(f"Model {model} nie jest pobrany w Ollamie (ollama pull {model}).")
+    if resp.status_code >= 400:
+        raise LLMError(f"Błąd Ollamy ({resp.status_code}): {resp.text[:200]}")
+
+
 def list_ollama_models(base_url: str = "http://localhost:11434") -> list[str]:
     """Nazwy pobranych modeli czatu w Ollamie (bez modeli embeddingowych). Pusta lista, gdy Ollama nie działa."""
     import requests

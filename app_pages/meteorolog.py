@@ -18,7 +18,7 @@ from trackday.llm import create_llm, is_local
 from trackday.models import PATTERN_LABELS, VERDICT_LABELS, WeatherAssessment, WeatherInput, WeatherQuery, \
     WeatherReport
 from trackday.tools.weather import ATTRIBUTION, DEFAULT_RIDE_END, DEFAULT_RIDE_START
-from trackday.ui_common import default_model_index, get_repo, model_options
+from trackday.ui_common import default_model_index, get_repo, model_loading_notice, model_options, model_ready
 from trackday.ui_weather import climate_chart, day_chart, hours_frame, windows_frame
 
 settings = get_settings()
@@ -49,6 +49,7 @@ with st.sidebar:
                               "darmowe; Claude wymaga klucza API.")
     api_key = settings.api_key or st.text_input("ANTHROPIC_API_KEY (tylko dla modeli Claude)", type="password",
                                                 key="wx_api_key", help="Klucz nie jest zapisywany.")
+    ready = model_ready(model, settings)  # model lokalny spoza pamięci wczytuje się w tle
     ref_date = st.date_input("Data referencyjna („dziś”)", value=date.today(), key="wx_ref_date",
                              help="Względem niej agent rozumie „jutro”, „w sobotę” i wybiera prognozę, "
                                   "dane historyczne albo statystykę.")
@@ -85,6 +86,8 @@ def event_label(eid: str) -> str:
 
 
 with tab_check:
+    if not ready:
+        model_loading_notice(model, settings)
     mode = st.segmented_control(
         "Jak chcesz zapytać?", [ASK, FORM], default=ASK, required=True, key="wx_mode",
         help="Pytanie: agent sam odczyta tor, datę i godziny. Formularz: wybierasz termin z bazy albo tor i datę.")
@@ -108,7 +111,9 @@ with tab_check:
             hours = st.slider("Godziny jazdy", 0, 24, (DEFAULT_RIDE_START, DEFAULT_RIDE_END), key="wx_hours",
                               format="%d:00", help="Domyślnie 8:00-18:00. Przy terminie z bazy, jeśli suwak "
                                                    "zostawisz bez zmian, początek to godzina rozpoczęcia terminu.")
-        submitted = st.form_submit_button("Sprawdź pogodę", type="primary", icon=":material/partly_cloudy_day:")
+        submitted = st.form_submit_button("Sprawdź pogodę", type="primary", icon=":material/partly_cloudy_day:",
+                                          disabled=not ready,
+                                          help=None if ready else "Poczekaj, aż model się wczyta.")
 
     if submitted:
         hours_changed = tuple(hours) != (DEFAULT_RIDE_START, DEFAULT_RIDE_END)
