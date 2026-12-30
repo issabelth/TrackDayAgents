@@ -1,0 +1,70 @@
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="4.0">
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <SchemaVersion>2.0</SchemaVersion>
+    <ProjectGuid>{9C56DC97-DA54-4F4F-840B-7F81A4BC2F85}</ProjectGuid>
+    <ProjectHome>.</ProjectHome>
+    <StartupFile>run_app.py</StartupFile>
+    <SearchPath>.</SearchPath>
+    <WorkingDirectory>.</WorkingDirectory>
+    <OutputPath>.</OutputPath>
+    <Name>TrackDayAgents</Name>
+    <RootNamespace>TrackDayAgents</RootNamespace>
+    <InterpreterId>MSBuild|.venv|$(MSBuildProjectFullPath)</InterpreterId>
+    <TestFramework>pytest</TestFramework>
+    <SuppressConfigureTestFrameworkPrompt>true</SuppressConfigureTestFrameworkPrompt>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+    <DebugSymbols>true</DebugSymbols>
+    <EnableUnmanagedDebugging>false</EnableUnmanagedDebugging>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
+    <DebugSymbols>true</DebugSymbols>
+    <EnableUnmanagedDebugging>false</EnableUnmanagedDebugging>
+  </PropertyGroup>
+  <!-- Pliki dołączane wzorcami, żeby nowe moduły i testy pojawiały się w projekcie same. -->
+  <PropertyGroup>
+    <ProjectExcludes>.venv\**;.vs\**;.git\**;.pytest_cache\**;**\__pycache__\**</ProjectExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="**\*.py" Exclude="$(ProjectExcludes)" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="**\*.md;**\*.json;**\*.html;**\*.png" Exclude="$(ProjectExcludes)" />
+    <Content Include="pyproject.toml;requirements.txt;.env.example;.gitignore;.gitattributes" />
+  </ItemGroup>
+  <ItemGroup>
+    <Interpreter Include=".venv\">
+      <Id>.venv</Id>
+      <Version>3.15</Version>
+      <Description>.venv (Python 3.15 (64-bit))</Description>
+      <InterpreterPath>Scripts\python.exe</InterpreterPath>
+      <WindowsInterpreterPath>Scripts\pythonw.exe</WindowsInterpreterPath>
+      <PathEnvironmentVariable>PYTHONPATH</PathEnvironmentVariable>
+      <Architecture>X64</Architecture>
+    </Interpreter>
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="app_pages\" />
+    <Folder Include="data\" />
+    <Folder Include="data\samples\" />
+    <Folder Include="docs\" />
+    <Folder Include="docs\img\" />
+    <Folder Include="docs\lab3\" />
+    <Folder Include="docs\lab3\przed_poprawkami\" />
+    <Folder Include="docs\lab4\" />
+    <Folder Include="docs\lab4\po_pierwszej_poprawce\" />
+    <Folder Include="docs\lab4\po_poprawce_zasiegu\" />
+    <Folder Include="docs\lab4\po_trybie_terminow\" />
+    <Folder Include="docs\lab4\przed_poprawkami\" />
+    <Folder Include="docs\meritorical docs\" />
+    <Folder Include="scripts\" />
+    <Folder Include="tests\" />
+    <Folder Include="tests\golden\" />
+    <Folder Include="trackday\" />
+    <Folder Include="trackday\agents\" />
+    <Folder Include="trackday\storage\" />
+    <Folder Include="trackday\tools\" />
+  </ItemGroup>
+  <Import Project="$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)\Python Tools\Microsoft.PythonTools.targets" />
+</Project>

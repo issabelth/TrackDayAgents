@@ -1,0 +1,23 @@
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.12.12405.243
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{888888A0-9F3D-457C-B088-3A5042F75D52}") = "TrackDayAgents", "TrackDayAgents.pyproj", "{9C56DC97-DA54-4F4F-840B-7F81A4BC2F85}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{9C56DC97-DA54-4F4F-840B-7F81A4BC2F85}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9C56DC97-DA54-4F4F-840B-7F81A4BC2F85}.Release|Any CPU.ActiveCfg = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {8A79A2B0-2B83-4F77-A793-B4302637D0F0}
+	EndGlobalSection
+EndGlobal
