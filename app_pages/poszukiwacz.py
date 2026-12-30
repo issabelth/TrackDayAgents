@@ -18,6 +18,7 @@ from trackday.evaluation import golden_as_events
 from trackday.llm import create_llm, is_local, supports_vision
 from trackday.models import ExtractionResult, ScoutReport, TrackDayEvent
 from trackday.sources import SourceError, is_facebook_url, make_source
+from trackday.tools.dates import date_range
 from trackday.tools.images import MAX_IMAGES, ImageError, prepare_image
 from trackday.tools.normalize import (COL_ALIASES, COL_COORDS, COL_COUNTRY, COL_LINK, COL_NAME, GMAPS_COLUMN,
                                       TRACK_COLUMNS, build_tracks, google_maps_url, match_track,
@@ -491,7 +492,7 @@ with tab_events:
                     "Organizator": None if len(d.organizers) == 1 else st.column_config.TextColumn(),
                     "Wolne miejsca": st.column_config.TextColumn(),
                 },
-                alt=f"Wybory dnia {d.day:%d.%m.%Y} na torze {d.track}",
+                alt=f"Wybory: {date_range(d.day, d.end)}, tor {d.track}",
             )
 
         # po zamknięciu okna strona się odświeża - w kalendarzu od razu widać zgłoszone terminy
@@ -567,7 +568,7 @@ with tab_events:
 
             def event_option(eid: str) -> str:
                 e = by_id[eid]
-                when = f"{e.date_start:%d.%m.%Y}" + (f" - {e.date_end:%d.%m.%Y}" if e.date_end else "")
+                when = date_range(e.date_start, e.date_end)
                 return " · ".join(x for x in (when, e.start_time, e.track, e.name, e.organizer) if x)
 
             chosen = st.selectbox("Wybierz termin", list(by_id), key="list_event", format_func=event_option)

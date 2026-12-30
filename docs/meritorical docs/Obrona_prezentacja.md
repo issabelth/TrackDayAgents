@@ -1,0 +1,22 @@
+# TrackDay Agents – obrona / prezentacja
+
+## Nawigator (nowy agent, Lab 4)
+
+- **Dojazd na tor:** liczy kilometry i czas jazdy drogą oraz podaje, o której wyjechać.
+- **Terminy w zasięgu:** pokazuje na mapie i w tabeli torowania np. do 300 km albo do 2 godzin jazdy.
+- **Podział pracy:** model rozumie pytanie i pisze odpowiedź, a liczby liczy kod z danych OpenStreetMap i OSRM.
+- **Kontrola odpowiedzi:** kod usuwa zdania z liczbami, których nie ma w danych.
+- **Trzymanie się roli:** nie odpowiada na pytania o pogodę czy zakup, bo to zadania innych agentów.
+- **Potoczne nazwy:** „Wawa” i „z Wawy” w pytaniu o dojazd oznaczają Warszawę (reguła w kodzie).
+
+## Cała aplikacja
+
+- **Pytanie albo formularz:** Nawigator i Meteorolog mają przełącznik i pokazują tylko wybrany sposób.
+- **Wczytywanie modelu w tle:** strona działa od razu, a przyciski włączają się, gdy model jest gotowy.
+
+## Poszukiwacz Terminów
+
+- **Sprawdzanie ze stroną:** daty, ceny i wolne miejsca od modelu są porównywane z treścią strony.
+- **Drugie czytanie:** agent wykrywa pominięte terminy i czyta je ponownie.
+- **Nieaktualne terminy są domyślnie ukryte.** Jeśli termin zniknął ze strony organizatora, nie widać go w kalendarzu, ale zostaje w bazie i można go pokazać filtrem.
+- **Można zgłosić błędny termin.** Przycisk w szczegółach oznacza termin jako „do weryfikacji”; zgłoszenie można cofnąć, a kolejne wyszukiwania go nie kasują.

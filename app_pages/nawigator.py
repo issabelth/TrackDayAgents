@@ -19,6 +19,7 @@ from trackday.agents.prompts import NAV_ANSWER_SYSTEM, NAV_PARSE_SYSTEM
 from trackday.config import get_settings
 from trackday.llm import create_llm, is_local
 from trackday.models import EventRoute, NavigationAnswer, NavigationQuery, NavigationReport, NavigatorInput
+from trackday.tools.dates import date_range
 from trackday.tools.geo import ATTRIBUTION, departure_time, format_duration
 from trackday.ui_common import default_model_index, event_details, get_repo, model_loading_notice, model_options, \
     model_ready
@@ -65,7 +66,7 @@ def events_map(r: NavigationReport) -> tuple[pdk.Deck | None, list[str]]:
         days = [e for e in r.events if e.track == track]
         pts.append({"lat": t.lat, "lon": t.lon, "color": COLOR_IN, "radius": 4000,
                     "name": track + (f" ({t.country})" if t.country else ""),
-                    "dist": ", ".join(f"{e.date_start:%d.%m}" for e in days),
+                    "dist": ", ".join(date_range(e.date_start, e.date_end, year=False) for e in days),
                     "status": f"terminów: {len(days)} · podaj miejsce startu, by policzyć dojazd"})
     return (points_deck(pts) if pts else None), missing
 
@@ -108,7 +109,7 @@ def open_event() -> None:
 
 @st.dialog("Szczegóły terminu", width="large")
 def event_dialog(ev: EventRoute, r: NavigationReport) -> None:
-    when = f"{ev.date_start:%d.%m.%Y}" + (f" - {ev.date_end:%d.%m.%Y}" if ev.date_end else "")
+    when = date_range(ev.date_start, ev.date_end)
     st.markdown(f"### {ev.track}")
     st.caption(f"{when} · {ev.organizer}")
     if r.origin is None or ev.road_km is None:
@@ -257,7 +258,7 @@ with tab_check:
                     st.metric("Terminy", len(r.events))
                     st.metric("Tory z terminami", len({e.track for e in r.events}))
                     if r.events:
-                        st.metric("Najbliższy termin", f"{r.events[0].date_start:%d.%m.%Y}",
+                        st.metric("Najbliższy termin", date_range(r.events[0].date_start, r.events[0].date_end),
                                   help=f"{r.events[0].track} - {r.events[0].name}")
                 elif single:
                     st.metric("Odległość drogą", f"{single.road_km:.0f} km",
@@ -346,7 +347,7 @@ with tab_check:
 
                 rows = []
                 for e in r.events:
-                    row = {"Data": e.date_start, "Tor": e.track, "Wydarzenie": e.name, "Organizator": e.organizer,
+                    row = {"Data": date_range(e.date_start, e.date_end), "Tor": e.track, "Wydarzenie": e.name, "Organizator": e.organizer,
                            "Cena": price(e.event_id), "Wolne miejsca": seats(e.event_id)}
                     if r.origin is not None and e.road_km is not None:
                         row |= {"Km": round(e.road_km), "Czas jazdy": format_duration(e.duration_min)}
@@ -357,7 +358,6 @@ with tab_check:
                 st.session_state["nav_ev_ids"] = [e.event_id for e in r.events]
                 st.dataframe(ev_df, hide_index=True, width="stretch",
                              column_config={
-                                 "Data": st.column_config.DateColumn(format="DD.MM.YYYY"),
                                  "Link": st.column_config.LinkColumn(display_text="zapisy ↗"),
                                  "Szczegóły": st.column_config.ButtonColumn(
                                      "Szczegóły", type="tertiary", pinned=True, on_click=open_event,

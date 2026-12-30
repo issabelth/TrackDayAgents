@@ -41,6 +41,7 @@ from trackday.models import (
 )
 from trackday.storage.db import EventRepository
 from trackday.tools import geo
+from trackday.tools.dates import date_range
 from trackday.tools.normalize import Track, _fold, build_tracks, default_track_defs, load_tracks, match_track
 from trackday.tools.security import detect_injection, sanitize_text
 
@@ -49,6 +50,7 @@ PARSE_MAX_TOKENS = 600
 ANSWER_MAX_TOKENS = 1500
 MAX_ROUTES_FOR_LLM = 12
 MAX_EVENTS_FOR_LLM = 20
+MAX_HIGHLIGHTS = 10     # terminy wypisane pod odpowiedzią; pozostałe są w tabeli
 MAX_DATES_IN_SUMMARY = 15   # powyżej: w odpowiedzi bez listy samych terminów liczba terminów na torze
 KM_TOLERANCE = 0.05     # liczba km w odpowiedzi może różnić się od danych o 5% (zaokrąglenia)
 
@@ -111,6 +113,45 @@ def origin_in_question(origin: str, question: str) -> bool:
     words = _fold(question).split()
     return any(w.startswith(stem) and not (i and words[i - 1].startswith(_TRACK_WORDS))
                for i, w in enumerate(words))
+
+
+_WAWA_RX = re.compile(r"\bwaw(ie|a|y|ę|e|ą|o)\b", re.I)
+_WAWA_FORMS = {"a": "Warszawa", "y": "Warszawy", "ie": "Warszawie", "ę": "Warszawę", "e": "Warszawę",
+               "ą": "Warszawą", "o": "Warszawo"}
+
+
+def expand_wawa(text: str) -> str:
+    """„z Wawy” -> „z Warszawy” (Wawa to potoczna nazwa Warszawy) - także w formularzu."""
+    return _WAWA_RX.sub(lambda m: _WAWA_FORMS[m.group(1).lower()], text)
+
+
+# „7 czerwca”, „7-8 czerwca”, „07.06”, „2027-06-07”
+_DAY_RX = re.compile(r"\b\d{4}-(?P<im>\d\d)-(?P<id>\d\d)\b"
+                     r"|(?<![\d:])\b(?P<d>\d{1,2})(?:\s*(?:-|–|i|do)\s*\d{1,2})?"
+                     r"(?:\.(?P<m>\d{1,2})\b|\.?\s+(?P<name>stycz|lut|mar[cz]|kwie[ct]|maj|czerw|lip|sierp|wrze[sś]"
+                     r"|pa[zź]dz|listop|grud))", re.I)
+
+
+def mentioned_days(text: str) -> set[tuple[int, int]]:
+    """(miesiąc, dzień) początku każdej daty wymienionej w tekście odpowiedzi modelu."""
+    out = set()
+    # „7-8 i 24-25 czerwca”: miesiąc podany raz dotyczy też wcześniejszych dni
+    text = re.sub(r"(?<![\d:])(\d{1,2}(?:\s*[-–]\s*\d{1,2})?)(?=(?:\s*(?:,|i|oraz)\s*\d{1,2}(?:\s*[-–]\s*\d{1,2})?)+"
+                  r"\s+([a-ząćęłńóśźż]{3,}))", r"\1 \2", text)
+    for m in _DAY_RX.finditer(text):
+        if m["im"]:
+            out.add((int(m["im"]), int(m["id"])))
+        elif m["m"]:
+            out.add((int(m["m"]), int(m["d"])))
+        else:
+            stem = _fold(m["name"])
+            out.add((next(i for i, s in enumerate(_MONTH_STEMS, 1) if stem.startswith(s)), int(m["d"])))
+    return out
+
+
+def event_days(e: EventRoute) -> str:
+    """Dni wydarzenia bez roku: „21-22.06”."""
+    return date_range(e.date_start, e.date_end, year=False)
 
 
 def dedupe_sentences(text: str) -> str:
@@ -218,6 +259,8 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
 
         # 1. Interpretacja pytania (LLM) - tylko gdy użytkownik coś napisał
         if report.question:
+            if expand_wawa(report.question) != report.question:
+                self._step(report, "alias", "Wawa = Warszawa.")
             query = self._interpret(report, tracks)
             if query is None:
                 return
@@ -235,7 +278,7 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
             self._step(report, "input", "Brak pytania - dane z formularza.")
 
         # 2. Scalenie: formularz ma pierwszeństwo przed interpretacją pytania
-        origin_text = data.origin or (query.origin if query else None)
+        origin_text = expand_wawa(data.origin or (query.origin if query else None) or "") or None
         has_coords = data.origin_lat is not None and data.origin_lon is not None
         track_name = data.track or (query.track if query else None)
         report.max_km = data.max_km or (float(query.max_km) if query and query.max_km and query.max_km > 0 else None)
@@ -320,18 +363,18 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
                        + ". Uruchom Poszukiwacza Terminów, by odświeżyć listę.")
         elif target:
             summary = (f"{target.name} - torowania {period}: {n} {plural(n, 'termin', 'terminy', 'terminów')}: "
-                       + ", ".join(f"{e.date_start:%d.%m}" for e in report.events) + ".")
+                       + ", ".join(event_days(e) for e in report.events) + ".")
         else:
             if n > MAX_DATES_IN_SUMMARY:  # długa lista: liczba terminów na torze, daty są w tabeli
                 items = [f"{t} ({k})" for t, k in sorted(on, key=lambda x: -x[1])]
             else:
-                items = [f"{t} ({', '.join(dict.fromkeys(f'{e.date_start:%d.%m}' for e in report.events if e.track == t))})"
+                items = [f"{t} ({', '.join(dict.fromkeys(event_days(e) for e in report.events if e.track == t))})"
                          for t, _ in on]
             summary = (f"Torowania {period}: {n} {plural(n, 'termin', 'terminy', 'terminów')} na {len(on)} "
                        f"{'torze' if len(on) == 1 else 'torach'}: " + "; ".join(items) + ".")
         report.answer = NavigationAnswer(
             summary=summary + " Podaj miejsce startu, by policzyć odległość i czas dojazdu.",
-            highlights=[f"{e.date_start:%d.%m} {e.track} - {e.name} ({e.organizer})" for e in report.events[:5]],
+            highlights=[f"{event_days(e)} {e.track} - {e.name} ({e.organizer})" for e in report.events[:5]],
             tips=[], warnings=[])
         self._step(report, "summary", "Odpowiedź z danych (bez modelu - nie ma czego liczyć).")
 
@@ -346,7 +389,7 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
         return f"w nadchodzących terminach (od {report.reference_date:%d.%m.%Y})"
 
     def _interpret(self, report: NavigationReport, tracks: tuple[Track, ...]) -> NavigationQuery | None:
-        question, notes = sanitize_text(report.question, MAX_QUESTION_CHARS)
+        question, notes = sanitize_text(expand_wawa(report.question), MAX_QUESTION_CHARS)
         report.warnings.extend(notes)
         if detect_injection(question):
             report.warnings.append("Pytanie zawiera polecenia skierowane do AI - potraktowane wyłącznie jako dane.")
@@ -481,7 +524,7 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
                                        "Poszukiwacza Terminów, by odświeżyć listę.")
 
     def _answer(self, report: NavigationReport) -> NavigationAnswer | None:
-        question, _ = sanitize_text(report.question, MAX_QUESTION_CHARS)
+        question, _ = sanitize_text(expand_wawa(report.question), MAX_QUESTION_CHARS)
         routes = report.routes[:MAX_ROUTES_FOR_LLM]
         events = report.events[:MAX_EVENTS_FOR_LLM]
         ref_day = report.date_start or report.reference_date
@@ -524,8 +567,14 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
                     for x in re.findall(r"(\d[\d ]*(?:[.,]\d+)?)\s*km\b", text)]
             return [v for v in vals if not any(abs(v - ok) <= max(3.0, ok * KM_TOLERANCE) for ok in km_ok)]
 
+        # „21.06” to dzień terminu, a nie godzina 21:06
+        days_ok = {f"{d.day:02d}:{d.month:02d}" for e in report.events for d in (e.date_start, e.date_end) if d} | \
+                  {f"{d.day:02d}:{d.month:02d}" for d in (report.date_start, report.date_end, report.reference_date,
+                                                         *(r.departure for r in report.routes)) if d}
+
         def bad_hm(text: str) -> list[str]:
-            found = [f"{int(h):02d}:{m}" for h, m in re.findall(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\b", text)]
+            found = [f"{int(h):02d}:{m}" for h, sep, m in re.findall(r"\b([01]?\d|2[0-3])([:.])([0-5]\d)\b", text)
+                     if sep == ":" or f"{int(h):02d}:{m}" not in days_ok]
             return [t for t in found if t not in hm_ok]
 
         summary = dedupe_sentences(a.summary.strip())
@@ -535,6 +584,10 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
         if dropped:
             issues.append(f"Usunięto zdania sprzeczne z danymi ({dropped}): liczba torów w zasięgu "
                           f"albo najbliższy tor.")
+        summary, partial = self._drop_partial_dates(report, summary)
+        if partial:
+            issues.append(f"Usunięto zdania z niepełną listą terminów lub datą spoza danych ({partial}) - komplet "
+                          f"terminów wypisuje kod.")
         wrong = bad_km(summary)
         wrong_hm = bad_hm(summary)
         lead = self._lead(report)
@@ -554,7 +607,7 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
         highlights = a.highlights
         bad_hl = [h for h in highlights if bad_km(h) or bad_hm(h)
                   or any(t in h for t in out_of_range) and "poza" not in h.lower()]
-        if bad_hl or not highlights:
+        if report.events or bad_hl or not highlights:  # terminy zawsze wypisuje kod - model potrafi któryś pominąć
             if bad_hl:
                 issues.append(f"{len(bad_hl)} pozycji z listy modelu nie zgadzało się z danymi - pokazano listę "
                               f"wyliczoną przez kod.")
@@ -584,9 +637,34 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
             others = bool(re.search(r"\b(innych|inne|innego)\b", f))
             false_count = no_tracks and (len(inside) > 1 if others else bool(inside))
             false_count = false_count or (bool(re.search(r"\bjedyny\b[^.]*\btor", f)) and len(inside) > 1)
-            false_nearest = ("najbliz" in f and "termin" not in f and bool(nearest) and nearest not in f
+            about_events = bool(re.search(r"\bnajblizs\w* termin|\bz termin", f))
+            false_nearest = ("najbliz" in f and not about_events and bool(nearest) and nearest not in f
                              and any(n in f for n in names))
             if false_count or false_nearest:
+                dropped += 1
+                continue
+            out.append(sent)
+        return " ".join(out).strip(), dropped
+
+    @staticmethod
+    def _drop_partial_dates(report: NavigationReport, text: str) -> tuple[str, int]:
+        """Usuwa zdania z datą spoza danych oraz takie, które wymieniają tylko część terminów (np. 2 z 4)."""
+        starts = {(e.date_start.month, e.date_start.day) for e in report.events}
+        known = {(d.month, d.day) for d in (report.date_start, report.date_end, report.reference_date,
+                                            *(r.departure for r in report.routes)) if d}
+        for e in report.events:
+            n = ((e.date_end or e.date_start) - e.date_start).days
+            known |= {(d.month, d.day) for d in (e.date_start + timedelta(days=i) for i in range(n + 1))}
+        out, dropped = [], 0
+        for sent in re.split(r"(?<=[.!?])\s+(?=[^\d\s])", text):
+            f = _fold(sent)
+            found = mentioned_days(sent)
+            if found - known:
+                dropped += 1
+                continue
+            days = found & starts
+            if days and days != starts and re.search(r"termin|torowan|wydarze", f) \
+                    and not re.search(r"najblizs|pierwsz|na przyklad|m in\b|wyja|wyje", f):
                 dropped += 1
                 continue
             out.append(sent)
@@ -645,7 +723,7 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
             items = []
             for t, n in on[:3]:
                 r = by_track.get(t)
-                days = ", ".join(f"{e.date_start:%d.%m}" for e in report.events if e.track == t)
+                days = ", ".join(event_days(e) for e in report.events if e.track == t)
                 items.append(f"{t} ({days}" + (f"; {r.road_km:.0f} km, {geo.format_duration(r.duration_min)}"
                                                if r else "") + ")")
             more = f" i {len(on) - 3} kolejnych" if len(on) > 3 else ""
@@ -665,7 +743,7 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
             text += f" Wyjazd: {r.departure:%d.%m} o {r.departure:%H:%M}, by być na miejscu na {report.arrive_by}."
         period = self._period_text(report)
         if report.events:
-            text += f" Torowania {period}: " + ", ".join(f"{e.date_start:%d.%m}" for e in report.events) + "."
+            text += f" Torowania {period}: " + ", ".join(event_days(e) for e in report.events) + "."
         elif self.repository is not None and r.in_range:
             text += f" W bazie nie ma torowań na tym torze {period}."
         return text
@@ -691,8 +769,12 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
     @staticmethod
     def _data_highlights(report: NavigationReport) -> list[str]:
         if report.events:
-            return [f"{e.date_start:%d.%m} {e.track} - {e.name}: {e.road_km:.0f} km, "
-                    f"{geo.format_duration(e.duration_min)}" for e in report.events[:5]]
+            more = len(report.events) - MAX_HIGHLIGHTS
+            return [f"{event_days(e)} {e.track} - {e.name}" + (f" ({e.organizer})" if e.organizer != e.name else "")
+                    + f": {e.road_km:.0f} km, {geo.format_duration(e.duration_min)}"
+                    for e in report.events[:MAX_HIGHLIGHTS]] + \
+                ([f"i {more} {plural(more, 'kolejny termin', 'kolejne terminy', 'kolejnych terminów')} - w tabeli"]
+                 if more > 0 else [])
         return [f"{r.track}: {r.road_km:.0f} km, {geo.format_duration(r.duration_min)}"
                 + (f", wyjazd {r.departure:%H:%M}" if r.departure else "")
                 + ("" if r.in_range else " (poza limitem)") for r in report.routes[:5]]

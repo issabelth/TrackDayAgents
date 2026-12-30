@@ -17,6 +17,7 @@ from trackday.config import get_settings
 from trackday.llm import create_llm, is_local
 from trackday.models import PATTERN_LABELS, VERDICT_LABELS, WeatherAssessment, WeatherInput, WeatherQuery, \
     WeatherReport
+from trackday.tools.dates import date_range
 from trackday.tools.weather import ATTRIBUTION, DEFAULT_RIDE_END, DEFAULT_RIDE_START
 from trackday.ui_common import default_model_index, get_repo, model_loading_notice, model_options, model_ready
 from trackday.ui_weather import climate_chart, day_chart, hours_frame, windows_frame
@@ -81,7 +82,7 @@ def event_label(eid: str) -> str:
     if eid == NO_EVENT:
         return eid
     e = events_by_id[eid]
-    when = f"{e.date_start:%d.%m.%Y}" + (f"-{e.date_end:%d.%m}" if e.date_end else "")
+    when = date_range(e.date_start, e.date_end)
     return " · ".join(x for x in (when, e.start_time, e.track, e.name, e.organizer) if x)
 
 
@@ -157,8 +158,7 @@ with tab_check:
         elif r.message and not r.days and not r.climate:
             st.info(r.message, icon=":material/help:")
         else:
-            st.subheader(f"{r.track} · {r.date_start:%d.%m.%Y}"
-                         + (f" - {r.date_end:%d.%m.%Y}" if r.date_end and r.date_end != r.date_start else ""))
+            st.subheader(f"{r.track} · {date_range(r.date_start, r.date_end)}")
             st.markdown(BASIS_BADGES[r.data_basis] + f" :gray[model `{r.model}` · tokeny "
                         f"{r.input_tokens}/{r.output_tokens}]")
             if r.message:

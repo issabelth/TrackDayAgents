@@ -121,6 +121,14 @@ def default_model_index(model_ids: list[str], settings: Settings) -> int:
     return model_ids.index(settings.model) if settings.model in model_ids else 0
 
 
+# bladoczerwony przycisk (ciemny tekst - czytelny w jasnym i ciemnym motywie)
+REPORT_BUTTON_CSS = """<style>
+[class*="st-key-report_"] button {background: #f6cfcf; border-color: #e5a3a3; color: #7a1f1f;}
+[class*="st-key-report_"] button:is(:hover, :focus, :active) {background: #f0b9b9; border-color: #d98585;
+ color: #7a1f1f;}
+</style>"""
+
+
 def report_button(e: TrackDayEvent) -> None:
     """„Zgłoś błędny termin” albo - dla zgłoszonego - znacznik „do weryfikacji” i cofnięcie zgłoszenia."""
     repo = get_repo(str(get_settings().db_path))
@@ -130,9 +138,10 @@ def report_button(e: TrackDayEvent) -> None:
         return
     if saved.reported_at:
         st.badge(f"Do weryfikacji od {saved.reported_at:%d.%m.%Y}", icon=":material/flag:", color="orange")
-        st.button("Cofnij zgłoszenie", key=f"report_{e.id}", icon=":material/undo:", type="tertiary",
+        st.button("Cofnij zgłoszenie", key=f"unreport_{e.id}", icon=":material/undo:", type="tertiary",
                   on_click=repo.set_reported, args=(e.id, False))
     else:
+        st.html(REPORT_BUTTON_CSS)
         st.button("Zgłoś błędny termin", key=f"report_{e.id}", icon=":material/flag:",
                   on_click=repo.set_reported, args=(e.id, True),
                   help="Oznacza termin jako „do weryfikacji”. Termin zostaje na liście, a oznaczenie "
