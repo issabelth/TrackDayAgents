@@ -41,11 +41,15 @@ from trackday.models import (
     WeatherReport,
 )
 from trackday.storage.db import EventRepository
+from trackday.tools import geo
 from trackday.tools import weather as wx
-from trackday.tools.normalize import Track, build_tracks, default_track_defs, load_tracks, match_track
+from trackday.tools.dates import month_range, period_label, question_days
+from trackday.tools.normalize import Track, _fold, build_tracks, default_track_defs, load_tracks, match_track, \
+    tracks_in_text
 from trackday.tools.security import detect_injection, sanitize_text
 
 MAX_DAYS = 4
+CITY_RADIUS_KM = 30  # tor „w mieście”: do tylu km w linii prostej od jego środka
 MAX_QUESTION_CHARS = 2000
 # Limity długości odpowiedzi: bez nich model lokalny potrafi „zapętlić się” w generowaniu JSON
 PARSE_MAX_TOKENS = 600
@@ -60,6 +64,10 @@ _TIME_HINT_RX = re.compile(
     r"\d|jutr|pojutr|dzi[sś]|dzisiaj|teraz|weekend|tydzie|tygodni|"
     r"poniedzia|wtor|[sś]rod|czwart|pi[aą]t|sobot|niedziel|"
     r"stycz|lut|marc|marz|kwie|maj|czerw|lip|sierp|wrze[sś]|pa[zź]dziern|listopad|grud", re.I)
+
+
+_WEATHER_RX = re.compile(r"pogod|pada|opad|deszcz|burz|such[oy]|mokr|temperatur|ciep[lł]|zimn|upa[lł]|wiatr|wia[lć]|"
+                         r"s[lł]o[nń][cn]|[sś]nieg|stopni|warunk", re.I)
 
 
 def mentions_time(question: str) -> bool:
@@ -143,10 +151,14 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
     role = "Ocena pogody i warunków do jazdy na torze w konkretnym terminie, z rozbiciem na godziny."
 
     def __init__(self, llm: StructuredLLM, settings: Settings | None = None,
-                 repository: EventRepository | None = None, http_get: wx.HttpGet | None = None):
+                 repository: EventRepository | None = None, http_get: wx.HttpGet | None = None,
+                 geo_http_get: geo.HttpGet | None = None):
         self.llm = llm
         self.settings = settings or get_settings()
         self.repository = repository
+        # własne http_get (testy) bez geo_http_get = bez wyszukiwania miast w sieci
+        self.geo_http_get = geo_http_get or (
+            None if http_get else geo.default_http_get(self.settings.user_agent, self.settings.http_timeout_s))
         self.http_get = http_get or wx.default_http_get(self.settings.user_agent, self.settings.http_timeout_s)
 
     # ------------------------------------------------------------------ API
@@ -207,8 +219,11 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
             return
 
         track = match_track(track_name, tracks)
+        near = ""
+        if track is None and not data.track:
+            track, near = self._track_near_city(report, track_name, tracks)
         if track is None:
-            report.message = (f"Nie znam toru „{track_name}”. Znane tory: {', '.join(t.name for t in tracks)}. "
+            report.message = (f"Nie znam toru „{track_name}”.{near} Znane tory: {', '.join(t.name for t in tracks)}. "
                               f"Nowy tor można dodać w zakładce „Tory”.")
             self._step(report, "resolve_track", f"Nieznany tor: {track_name}.", ok=False)
             return
@@ -216,7 +231,9 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
         self._step(report, "resolve_track", f"{track_name} -> {track.name} ({track.lat:.4f}, {track.lon:.4f}).")
 
         d_end = d_end if d_end and d_end >= d_start else d_start
-        if (d_end - d_start).days + 1 > MAX_DAYS:
+        report.whole_month = (not data.date_start and query is not None
+                              and period_label(d_start, d_end)[0].isalpha())
+        if not report.whole_month and (d_end - d_start).days + 1 > MAX_DAYS:
             d_end = d_start + timedelta(days=MAX_DAYS - 1)
             report.warnings.append(f"Sprawdzam maksymalnie {MAX_DAYS} dni (do {d_end.isoformat()}).")
         report.date_start, report.date_end = d_start, d_end
@@ -236,10 +253,37 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
         if assessment is not None:
             report.assessment = self._validate(report, assessment)
 
+    def _track_near_city(self, report: WeatherReport, city: str,
+                         tracks: tuple[Track, ...]) -> tuple[Track | None, str]:
+        """Miasto z pytania -> najbliższy znany tor w promieniu CITY_RADIUS_KM (oraz dopisek do komunikatu)."""
+        if self.geo_http_get is None or not tracks:
+            return None, ""
+        try:
+            point = geo.geocode(city, self.geo_http_get, self.repository)
+        except geo.GeoError as e:
+            self._step(report, "geocode", str(e), ok=False)
+            return None, ""
+        if point is None:
+            self._step(report, "geocode", f"Brak wyniku dla „{city}”.", ok=False)
+            return None, ""
+        ranked = sorted(((geo.haversine_km(point.lat, point.lon, t.lat, t.lon), t) for t in tracks),
+                        key=lambda x: x[0])
+        km, nearest = ranked[0]
+        self._step(report, "geocode", f"{city} -> {point.name}; najbliższy tor: {nearest.name}, {km:.0f} km.")
+        if km > CITY_RADIUS_KM:
+            return None, (f" W promieniu {CITY_RADIUS_KM} km od tego miejsca też nie ma znanego toru - najbliższy to "
+                          f"{nearest.name} ({km:.0f} km w linii prostej).")
+        others = [t.name for d, t in ranked[1:] if d <= CITY_RADIUS_KM]
+        report.warnings.append(f"„{city}”: przyjęto najbliższy tor {nearest.name} ({km:.0f} km w linii prostej)."
+                               + (f" W pobliżu są też: {', '.join(others)}." if others else ""))
+        return nearest, ""
+
     def _interpret(self, report: WeatherReport, tracks: tuple[Track, ...]) -> WeatherQuery | None:
         question, notes = sanitize_text(report.question, MAX_QUESTION_CHARS)
+        question = geo.expand_wawa(question)
         report.warnings.extend(notes)
-        if detect_injection(question):
+        injected = detect_injection(question)
+        if injected:
             report.warnings.append("Pytanie zawiera polecenia skierowane do AI - potraktowane wyłącznie jako dane.")
         ref = report.reference_date
         user = WEATHER_PARSE_USER_TEMPLATE.format(
@@ -253,7 +297,7 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
             return None
         report.input_tokens += res.input_tokens
         report.output_tokens += res.output_tokens
-        q = res.parsed
+        q = self._facts_from_question(report, res.parsed, question, tracks, bool(injected))
         if q.in_scope and q.date_start and not mentions_time(question):
             report.warnings.append(f"Model podał datę {q.date_start}, choć pytanie nie określa terminu - pominięto ją.")
             q = q.model_copy(update={"date_start": None, "date_end": None,
@@ -266,8 +310,46 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
                    f"{'; brakuje: ' + ', '.join(q.missing) if q.missing else ''}.")
         return q
 
+    def _facts_from_question(self, report: WeatherReport, q: WeatherQuery, question: str,
+                             tracks: tuple[Track, ...], injected: bool) -> WeatherQuery:
+        """Tor i daty zapisane wprost w pytaniu czyta kod - lokalny model potrafi je zgubić („brakuje data”)
+        albo uznać pytanie o pogodę w mieście czy miesiącu za obce."""
+        named = tracks_in_text(question, tracks)
+        folded = _fold(question).split()
+        # miasto musi być w pytaniu (porównanie po 3 literach, bez odmiany) - inaczej model je dopisał
+        city = q.city if q.city and any(w.startswith(_fold(q.city)[:3]) for w in folded) else None
+        place = named[0].name if named else city
+        if (not q.in_scope and place and _WEATHER_RX.search(question)
+                and not injected and not q.suspicious_instructions):
+            q = q.model_copy(update={"in_scope": True, "out_of_scope_reason": None})
+            self._step(report, "scope", f"Model uznał pytanie za obce, ale dotyczy pogody w miejscu: {place} - "
+                                        f"agent odpowiada.")
+        if not q.in_scope:
+            return q
+        upd: dict = {}
+        if len(named) == 1:
+            upd["track"] = named[0].name
+        elif len(named) > 1:
+            known = match_track(q.track or "", tracks)
+            chosen = known if known in named else named[0]
+            upd["track"] = chosen.name
+            report.warnings.append(f"Pytanie wymienia kilka torów - sprawdzam {chosen.name}. O pozostałe zapytaj "
+                                   f"osobno.")
+        elif city and (not q.track or not any(w.startswith(_fold(q.track)[:3]) for w in folded)):
+            upd["track"] = city  # tor w tym mieście (lub najbliższy) znajdzie _track_near_city
+        period = question_days(question, report.reference_date) or month_range(question, report.reference_date)
+        # „7 i 24 czerwca”: osobne dni - zostaje wybór modelu, o ile podał datę
+        if period and not (q.date_start and re.search(r"\d\s*(?:i|oraz|,)\s*\d", question)
+                           and question_days(question, report.reference_date) is None):
+            upd["date_start"], upd["date_end"] = period[0].isoformat(), period[1].isoformat()
+        q = q.model_copy(update=upd)
+        have = ({"tor"} if q.track else set()) | ({"data"} if q.date_start else set())
+        return q.model_copy(update={"missing": [m for m in q.missing if m not in have]})
+
     def _collect_weather(self, report: WeatherReport, start_h: int, end_h: int) -> bool:
         ref = report.reference_date
+        if report.whole_month:
+            return self._collect_month(report, start_h, end_h)
         days = [report.date_start + timedelta(days=i) for i in range((report.date_end - report.date_start).days + 1)]
         bases = {d: wx.choose_basis(d, ref) for d in days}
         if len(set(bases.values())) > 1:
@@ -302,6 +384,25 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
                                    f"pokazuję statystykę z poprzednich lat (to nie jest prognoza).")
         return True
 
+    def _collect_month(self, report: WeatherReport, start_h: int, end_h: int) -> bool:
+        """Pytanie o cały miesiąc: jak bywało w tym miesiącu przez ostatnie lata."""
+        ref, label = report.reference_date, period_label(report.date_start, report.date_end)
+        report.data_basis = "statystyka"
+        try:
+            c = wx.climate_stats(report.lat, report.lon, report.date_start, start_h, end_h, today=ref,
+                                 http_get=self.http_get, day_end=report.date_end)
+        except wx.WeatherError as e:
+            report.message = str(e)
+            self._step(report, "open_meteo_climate", str(e), ok=False)
+            return False
+        report.climate.append(c)
+        self._step(report, "open_meteo_climate", f"{label}: statystyka z lat {c.years[0]}-{c.years[-1]} "
+                                                 f"({c.samples} dni), deszcz w {c.rainy_day_pct:.0f}% dni.")
+        report.warnings.append("Pytanie dotyczy całego miesiąca - pokazuję statystykę z poprzednich lat (to nie jest "
+                               f"prognoza). Prognozę godzinową sprawdzisz dla konkretnego dnia, do {wx.FORECAST_DAYS} "
+                               "dni naprzód.")
+        return True
+
     def _assess(self, report: WeatherReport, event_name: str | None) -> WeatherAssessment | None:
         weather = "\n\n".join([wx.format_day_for_llm(d) for d in report.days]
                               + [wx.format_climate_for_llm(c) for c in report.climate])
@@ -332,6 +433,8 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
         issues: list[str] = []
         penalty = 0.0
         kept: list[DayAssessment] = []
+        if report.whole_month and a.days:  # jedna ocena na miesiąc, niezależnie od daty wpisanej przez model
+            a = a.model_copy(update={"days": [a.days[0].model_copy(update={"date": report.date_start.isoformat()})]})
         for da in a.days:
             day = _parse_date(da.date)
             if day is None or (day not in by_day and day not in stat_days):
@@ -382,7 +485,7 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
         if len(summary) < 40:  # małe modele potrafią zwrócić jedno słowo
             parts = [f"{d.day:%d.%m}: {PATTERN_LABELS[d.pattern].lower()}"
                      + (f", spakuj się do {d.leave_by:%H:%M}" if d.leave_by else "") for d in report.days]
-            parts += [f"{c.day:%d.%m}: statystycznie deszcz w {c.rainy_day_pct:.0f}% dni, średnio do "
+            parts += [f"{period_label(c.day, c.day_end) if c.day_end else format(c.day, '%d.%m')}: statystycznie deszcz w {c.rainy_day_pct:.0f}% dni, średnio do "
                       f"{c.avg_tmax:.0f}°C" for c in report.climate if c.avg_tmax is not None]
             summary = (summary + " - " if summary else "") + "; ".join(parts) + "."
             issues.append("Podsumowanie modelu było zbyt krótkie - uzupełniono je danymi.")

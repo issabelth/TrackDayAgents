@@ -2,33 +2,63 @@
 
 Uruchomienie:  streamlit run app.py
 
-Każdy agent ma własną stronę (wybór w panelu bocznym). Agenci działają niezależnie - nie przekazują
-sobie wyników automatycznie; wspólne są tylko baza (tory, zebrane terminy) i warstwa modelu językowego.
+Menu po lewej: agenci, wspólne dane (terminy, mapa, źródła, tory) i ustawienia. Agenci działają niezależnie -
+nie przekazują sobie wyników automatycznie; wspólne są tylko baza i warstwa modelu językowego.
 """
 
 import streamlit as st
 
 st.set_page_config(page_title="TrackDay Agents", page_icon="🏍️", layout="wide")
 
-page = st.navigation(
-    {
-        "Agenci": [
-            st.Page("app_pages/poszukiwacz.py", title="Poszukiwacz Terminów", icon=":material/travel_explore:",
-                    url_path="terminy", default=True,
-                    help="Agent 1: zbiera terminy torowań ze stron organizatorów i z wklejonych materiałów, "
-                         "pokazuje je w kalendarzu, na liście i na mapie."),
-            st.Page("app_pages/nawigator.py", title="Nawigator", icon=":material/route:",
-                    url_path="dojazd",
-                    help="Agent 2: liczy odległość i czas dojazdu z Twojego miejsca na tory, godzinę wyjazdu "
-                         "i pokazuje torowania w zasięgu dojazdu."),
-            st.Page("app_pages/meteorolog.py", title="Meteorolog", icon=":material/partly_cloudy_day:",
-                    url_path="pogoda",
-                    help="Agent 3: ocenia pogodę i warunki do jazdy na torze w danym terminie - godzina po "
-                         "godzinie (prognoza) albo statystycznie (odległe terminy)."),
-        ],
-    },
-    position="sidebar",
-)
+
+def pg(name: str, title: str, icon: str, url: str | None = None, **kwargs) -> st.Page:
+    return st.Page(f"app_pages/{name}.py", title=title, icon=f":material/{icon}:", url_path=url or name, **kwargs)
+
+
+# Kolejność pozycji menu; grupa (nazwa, ikona, strony) jest rozwijana.
+MENU = [
+    ("Agenci", ":material/groups:", [
+        pg("poszukiwacz", "Poszukiwacz Terminów", "travel_explore",
+           help="Agent 1: zbiera terminy torowań ze stron organizatorów i z wklejonych materiałów."),
+        pg("nawigator", "Nawigator", "route", "dojazd",
+           help="Agent 2: liczy odległość i czas dojazdu z Twojego miejsca na tory, godzinę wyjazdu "
+                "i pokazuje torowania w zasięgu dojazdu."),
+        pg("meteorolog", "Meteorolog", "partly_cloudy_day", "pogoda",
+           help="Agent 3: ocenia pogodę i warunki do jazdy na torze - godzina po godzinie (prognoza) albo "
+                "statystycznie (odległe terminy i całe miesiące)."),
+    ]),
+    pg("terminy", "Terminy", "calendar_month", default=True),
+    pg("mapa", "Mapa", "map"),
+    pg("zrodla", "Źródła", "language"),
+    pg("tory", "Tory", "sports_score"),
+    ("Agent", ":material/smart_toy:", [
+        pg("raport", "Raport agenta", "receipt_long"),
+        pg("o_agencie", "O agencie", "info", "o-agencie"),
+        pg("model", "Model", "tune"),
+    ]),
+    pg("obserwowane", "Obserwowane / Powiadomienia", "notifications"),
+]
+pages = [p for item in MENU for p in (item[2] if isinstance(item, tuple) else [item])]
+# Gotowe menu Streamlita nie pozwala przeplatać grup ze zwykłymi pozycjami, więc rysujemy własne.
+page = st.navigation(pages, position="hidden")
+
+MENU_CSS = """<style>
+.st-key-menu [data-testid="stExpander"] details {border: none; background: transparent;}
+.st-key-menu [data-testid="stExpander"] summary {padding: 0.25rem 0.5rem; min-height: 0;}
+.st-key-menu [data-testid="stExpanderDetails"] {padding: 0.25rem 0 0.25rem 1.25rem;}
+.st-key-menu [data-testid="stExpanderDetails"] [data-testid="stVerticalBlock"] {gap: 0.25rem;}
+</style>"""
 with st.sidebar:
-    st.caption("TrackDay Agents · agenci działają niezależnie (Lab 4). Pozostali agenci - kolejne etapy.")
+    st.html(MENU_CSS)
+    st.markdown("### 🏍️ TrackDay Agents")
+    with st.container(key="menu", gap="xxsmall"):
+        for item in MENU:
+            if isinstance(item, tuple):
+                label, icon, children = item
+                active = any(p.url_path == page.url_path for p in children)
+                with st.expander(f"{icon} {label}", expanded=active):  # otwarta grupa z bieżącą stroną
+                    for p in children:
+                        st.page_link(p, width="stretch")
+            else:
+                st.page_link(item, width="stretch")
 page.run()

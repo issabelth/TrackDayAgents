@@ -41,7 +41,8 @@ from trackday.models import (
 )
 from trackday.storage.db import EventRepository
 from trackday.tools import geo
-from trackday.tools.dates import date_range
+from trackday.tools.dates import _MONTH_STEMS, MONTHS, date_range, month_range
+from trackday.tools.geo import expand_wawa
 from trackday.tools.normalize import Track, _fold, build_tracks, default_track_defs, load_tracks, match_track
 from trackday.tools.security import detect_injection, sanitize_text
 
@@ -54,10 +55,6 @@ MAX_HIGHLIGHTS = 10     # terminy wypisane pod odpowiedzią; pozostałe są w ta
 MAX_DATES_IN_SUMMARY = 15   # powyżej: w odpowiedzi bez listy samych terminów liczba terminów na torze
 KM_TOLERANCE = 0.05     # liczba km w odpowiedzi może różnić się od danych o 5% (zaokrąglenia)
 
-MONTHS = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień",
-          "październik", "listopad", "grudzień"]
-
-
 def month_calendar(ref: date, count: int = 12) -> str:
     """Kalendarz miesięcy z pierwszym i ostatnim dniem - model nie liczy długości miesięcy sam."""
     out = []
@@ -69,28 +66,6 @@ def month_calendar(ref: date, count: int = 12) -> str:
         out.append(f"{MONTHS[m - 1]} {y}: {first.isoformat()} - {last.isoformat()}")
         y, m = y2, m2
     return "; ".join(out)
-
-
-_MONTH_RX = re.compile(r"\b(stycz|lut|mar[cz]|kwie[ct]|maj|czerw|lip|sierp|wrzes|pazdz|listop|grud)")
-_MONTH_STEMS = ["stycz", "lut", "mar", "kwie", "maj", "czerw", "lip", "sierp", "wrzes", "pazdz", "listop", "grud"]
-
-
-def month_range(question: str, ref: date) -> tuple[date, date] | None:
-    """Jedyny miesiąc wymieniony w pytaniu -> (pierwszy, ostatni dzień) najbliższego takiego miesiąca.
-
-    Liczone przez kod: lokalny model potrafi przepisać z kalendarza miesiąc bieżący zamiast podanego.
-    Rok z pytania (np. „czerwiec 2028”) ma pierwszeństwo.
-    """
-    folded = _fold(question)
-    found = {next(i for i, s in enumerate(_MONTH_STEMS, 1) if m.startswith(s)) for m in _MONTH_RX.findall(folded)}
-    if len(found) != 1:
-        return None
-    month = found.pop()
-    year_m = re.search(r"\b(20\d\d)\b", question)
-    year = int(year_m.group(1)) if year_m else (ref.year if month >= ref.month else ref.year + 1)
-    first = date(year, month, 1)
-    last = (date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)) - timedelta(days=1)
-    return first, last
 
 
 _KM_RX = re.compile(r"\bkm\b|kilometr|\d\s*km")
@@ -113,16 +88,6 @@ def origin_in_question(origin: str, question: str) -> bool:
     words = _fold(question).split()
     return any(w.startswith(stem) and not (i and words[i - 1].startswith(_TRACK_WORDS))
                for i, w in enumerate(words))
-
-
-_WAWA_RX = re.compile(r"\bwaw(ie|a|y|ę|e|ą|o)\b", re.I)
-_WAWA_FORMS = {"a": "Warszawa", "y": "Warszawy", "ie": "Warszawie", "ę": "Warszawę", "e": "Warszawę",
-               "ą": "Warszawą", "o": "Warszawo"}
-
-
-def expand_wawa(text: str) -> str:
-    """„z Wawy” -> „z Warszawy” (Wawa to potoczna nazwa Warszawy) - także w formularzu."""
-    return _WAWA_RX.sub(lambda m: _WAWA_FORMS[m.group(1).lower()], text)
 
 
 # „7 czerwca”, „7-8 czerwca”, „07.06”, „2027-06-07”
@@ -299,7 +264,7 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
             target = match_track(track_name, tracks)
             if target is None:
                 report.message = (f"Nie znam toru „{track_name}”. Znane tory: {', '.join(t.name for t in tracks)}. "
-                                  f"Nowy tor można dodać w zakładce „Tory” Poszukiwacza.")
+                                  f"Nowy tor można dodać w zakładce „Tory”.")
                 self._step(report, "resolve_track", f"Nieznany tor: {track_name}.", ok=False)
                 return
             report.target_track = target.name

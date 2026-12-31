@@ -117,7 +117,7 @@ Pełna treść: [trackday/agents/prompts.py](trackday/agents/prompts.py). Najwa�
   cena w PLN, identyfikator, lista uwag walidacji).
 
 ### Komunikacja z modelem językowym
-Agent obsługuje dwóch dostawców modelu – wybór w panelu bocznym:
+Agent obsługuje dwóch dostawców modelu – wybór w zakładce Agent → Model:
 
 | | **Model lokalny – Ollama** (domyślny bez klucza) | **Claude – Anthropic API** |
 |---|---|---|
@@ -177,7 +177,7 @@ flowchart TD
     DB -. kolejne etapy .-> A4[Agent 4 Strażnik Miejsc]
 ```
 
-**Zgłaszanie błędów:** w szczegółach terminu jest przycisk „Zgłoś błędny termin”. Termin dostaje oznaczenie „do weryfikacji” (flaga w kalendarzu i na liście, filtr w panelu bocznym), które zachowują kolejne wyszukiwania; zgłoszenie można cofnąć.
+**Zgłaszanie błędów:** w szczegółach terminu jest przycisk „Zgłoś błędny termin”. Termin dostaje oznaczenie „do weryfikacji” (flaga w kalendarzu i na liście, filtr nad kalendarzem), które zachowują kolejne wyszukiwania; zgłoszenie można cofnąć.
 
 Przepływ: UI tworzy `ScoutInput` → agent dla każdego źródła wykonuje kroki 1–5 → wyniki ze wszystkich źródeł są
 deduplikowane → `ScoutReport` trafia do SQLite i do UI. Błąd jednego źródła (np. niedostępna strona, błąd API)
@@ -203,9 +203,11 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
 
 ## 4. Aplikacja Streamlit
 
-- **Panel boczny:** lista aktywnych źródeł, pole na jednorazowo wklejony tekst, wybór modelu, data referencyjna,
-  przycisk **„Szukaj terminów (uruchom agenta)”** (lub Ctrl+Enter w polu tekstowym), tryb demo (bez LLM), filtry
-  (zakres dat, maks. koszt, tory, organizatorzy, tylko z wolnymi miejscami).
+- **Menu po lewej:** Agenci (Poszukiwacz Terminów, Nawigator, Meteorolog), Terminy, Mapa, Źródła, Tory,
+  Agent (Raport agenta, O agencie, Model), Obserwowane / Powiadomienia. Model, klucz API i data referencyjna są
+  w **Agent → Model** (wspólne dla agentów, z możliwością wyboru innego modelu dla jednego z nich).
+- **Agenci → Poszukiwacz Terminów:** lista aktywnych źródeł, pole na jednorazowo wklejony tekst,
+  przycisk **„Szukaj terminów (uruchom agenta)”** (lub Ctrl+Enter w polu tekstowym), tryb demo (bez LLM).
 - **Źródła:** stała lista stron przeszukiwanych przy każdym uruchomieniu agenta, edytowana w tabeli (`st.data_editor`):
   dodawanie i usuwanie stron, włączanie/wyłączanie, nazwa i organizator, a dla stron, które są tylko listą
   wydarzeń – **wzorzec linków do podstron** i limit podstron (agent wchodzi w każdą pasującą podstronę). Lista jest zapisywana w SQLite; przy pierwszym
@@ -218,7 +220,8 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
   osobne źródło (`manual:…`), więc automatyczne przeszukanie ich nie usuwa.
 - **Terminy:** **jeden wiersz na dzień i tor** (`st.expander`: dzień tygodnia, data, tor, organizator, liczba wydarzeń
   i wyborów, cena od, suma wolnych miejsc); po rozwinięciu – tabela wszystkich wyborów: godzina, wydarzenie,
-  nitka/odmiana (np. REVERS), grupa, wolne miejsca, cena, sesja, link. Filtr **„Grupy / poziom”** w panelu bocznym
+  nitka/odmiana (np. REVERS), grupa, wolne miejsca, cena, sesja, link. Filtry są nad kalendarzem (wspólne z Mapą);
+  filtr **„Grupy / poziom”**
   pokazuje tylko wybory z zaznaczonych grup (razem z „Tylko z wolnymi miejscami” – tylko grupy z miejscami).
   Pod listą: karta szczegółów wydarzenia (`st.metric`) i eksport JSON.
 - **Mapa:** tory z wynikami (`st.map`).
@@ -319,15 +322,17 @@ godzina rozpoczęcia i nitka REVERS rozróżniają dwa wydarzenia tego samego dn
 
 ```
 app.py                      # punkt wejścia Streamlit: nawigacja, wybór agenta
-app_pages/poszukiwacz.py    # strona Agenta 1
+app_pages/poszukiwacz.py    # strona Agenta 1 (uruchamianie wyszukiwania)
+app_pages/nawigator.py      # strona Agenta 2
 app_pages/meteorolog.py     # strona Agenta 3
+app_pages/{terminy,mapa,zrodla,tory,raport,o_agencie,model,obserwowane}.py  # pozostałe pozycje menu
 trackday/
   agents/base.py            # BaseAgent - wspólny interfejs agentów
   agents/event_scout.py     # Agent 1 - Poszukiwacz Terminów
   agents/weather.py         # Agent 3 - Meteorolog
   agents/prompts.py         # instrukcje systemowe obu agentów
   tools/weather.py          # Open-Meteo, analiza godzinowa, schnięcie toru, statystyka
-  ui_common.py, ui_weather.py  # wspólne elementy UI, wykresy pogody
+  ui_common.py, ui_events.py (filtry), ui_weather.py  # wspólne elementy UI, wykresy pogody
   llm.py                    # komunikacja z modelem (Anthropic) + FakeLLM do testów
   models.py                 # schematy Pydantic (wyjście LLM, wydarzenie, raport)
   tools/fetch.py            # pobieranie źródeł (SSRF, robots.txt, limity)

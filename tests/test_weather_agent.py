@@ -53,7 +53,7 @@ class FakeMeteo:
 
 # ---------------------------------------------------------------- atrapa modelu
 def query(**kw) -> WeatherQuery:
-    base = dict(in_scope=True, out_of_scope_reason=None, track=None, date_start=None, date_end=None,
+    base = dict(in_scope=True, out_of_scope_reason=None, track=None, city=None, date_start=None, date_end=None,
                 start_hour=None, end_hour=None, missing=[], notes=None, suspicious_instructions=False)
     return WeatherQuery(**(base | kw))
 

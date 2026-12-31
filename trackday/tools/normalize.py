@@ -68,6 +68,19 @@ def match_track(name: str, tracks: tuple[Track, ...] | None = None) -> Track | N
     return None
 
 
+def tracks_in_text(text: str, tracks: tuple[Track, ...]) -> list[Track]:
+    """Znane tory wymienione w pytaniu z nazwy lub miejscowości, także w odmianie („w Poznaniu”, „na Torze Łódź”)."""
+    folded = _fold(text)
+    out: list[Track] = []
+    candidates = sorted(((a, t) for t in tracks for a in t.aliases if len(a) >= 4), key=lambda x: -len(x[0]))
+    for alias, t in candidates:
+        words = [re.escape(re.sub(r"[aeiouy]$", "", w) if len(w) > 3 else w) + r"[a-z]{0,3}" for w in alias.split()]
+        folded, n = re.subn(r"\b" + " ".join(words) + r"\b", " | ", folded)  # fragment liczy się tylko raz
+        if n and t not in out:
+            out.append(t)
+    return out
+
+
 def normalize_organizer(name: str) -> str:
     return _fold(name)
 

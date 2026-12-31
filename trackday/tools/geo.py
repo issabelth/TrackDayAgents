@@ -57,6 +57,16 @@ class MemoryGeoCache:
         self._data[normalize_query(point.query)] = point
 
 
+_WAWA_RX = re.compile(r"\bwaw(ie|a|y|ę|e|ą|o)\b", re.I)
+_WAWA_FORMS = {"a": "Warszawa", "y": "Warszawy", "ie": "Warszawie", "ę": "Warszawę", "e": "Warszawę",
+               "ą": "Warszawą", "o": "Warszawo"}
+
+
+def expand_wawa(text: str) -> str:
+    """„z Wawy” -> „z Warszawy” (Wawa to potoczna nazwa Warszawy) - także w formularzu."""
+    return _WAWA_RX.sub(lambda m: _WAWA_FORMS[m.group(1).lower()], text)
+
+
 def normalize_query(query: str) -> str:
     return re.sub(r"\s+", " ", query.strip().lower())
 

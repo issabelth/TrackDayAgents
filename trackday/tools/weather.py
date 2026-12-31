@@ -24,6 +24,7 @@ from trackday.models import (
     PartOfDayStats,
     RainWindow,
 )
+from trackday.tools.dates import period_label
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
@@ -323,23 +324,31 @@ def analyze_day(all_hours: list[HourPoint], day: date, basis: DataBasis, today: 
 # ---------------------------------------------------------------------------
 def climate_stats(lat: float, lon: float, day: date, ride_start: int = DEFAULT_RIDE_START,
                   ride_end: int = DEFAULT_RIDE_END, years: int = 10, window_days: int = 3,
-                  today: date | None = None, http_get: HttpGet | None = None) -> ClimateStats:
-    """Ten sam termin ±window_days z ostatnich ``years`` lat (archiwum Open-Meteo, dane godzinowe)."""
+                  today: date | None = None, http_get: HttpGet | None = None,
+                  day_end: date | None = None) -> ClimateStats:
+    """Ten sam termin ±window_days z ostatnich ``years`` lat (archiwum Open-Meteo, dane godzinowe).
+
+    ``day_end``: zamiast okna ±window_days cały okres day..day_end (np. miesiąc) z każdego roku."""
     http_get = http_get or default_http_get()
     today = today or date.today()
     archive_until = today - timedelta(days=ARCHIVE_LAG_DAYS)
 
-    def center_in(year: int) -> date:
-        return date(year, 2, 28) if _feb29(day) else day.replace(year=year)
+    def in_year(d: date, year: int) -> date:
+        return date(year, 2, 28) if _feb29(d) else d.replace(year=year)
+
+    def window(year: int) -> tuple[date, date]:
+        if day_end:
+            return in_year(day, year), in_year(day_end, year)
+        center = in_year(day, year)
+        return center - timedelta(days=window_days), center + timedelta(days=window_days)
 
     # ostatnie lata, dla których całe okno (+1 dzień zapasu) jest już w archiwum
-    last = today.year if center_in(today.year) + timedelta(days=window_days + 1) <= archive_until \
+    last = today.year if window(today.year)[1] + timedelta(days=1) <= archive_until \
         else today.year - 1
     used: list[int] = []
     samples: list[list[HourPoint]] = []  # godziny dnia poprzedniego + dnia (jedna próbka = jeden dzień)
     for year in range(last - years + 1, last + 1):
-        center = center_in(year)
-        start, end = center - timedelta(days=window_days), center + timedelta(days=window_days)
+        start, end = window(year)
         payload = http_get(ARCHIVE_URL, _hourly_params(lat, lon, start - timedelta(days=1), end + timedelta(days=1),
                                                        forecast=False))
         hours = parse_hourly(payload)
@@ -393,7 +402,7 @@ def climate_stats(lat: float, lon: float, day: date, ride_start: int = DEFAULT_R
                                     avg_temp=round(mean(temps), 1) if temps else None))
 
     return ClimateStats(
-        day=day, years=used, samples=len(rainy), ride_start=ride_start, ride_end=ride_end,
+        day=day, day_end=day_end, years=used, samples=len(rainy), ride_start=ride_start, ride_end=ride_end,
         rainy_day_pct=pct(rainy), wet_start_pct=pct(wet_start), storm_pct=pct(storm),
         avg_tmax=round(mean(tmax), 1) if tmax else None, avg_tmin=round(mean(tmin), 1) if tmin else None,
         avg_max_gust=round(mean(gmax), 0) if gmax else None, parts=parts,
@@ -453,8 +462,12 @@ def format_day_for_llm(d: DayWeather) -> str:
 
 
 def format_climate_for_llm(c: ClimateStats) -> str:
-    lines = [f"### {c.day.isoformat()} - STATYSTYKA, NIE PROGNOZA (lata {c.years[0]}-{c.years[-1]}, "
-             f"{c.samples} dni: ten sam termin ±3 dni), godziny jazdy {c.ride_start:02d}:00-{c.ride_end:02d}:00",
+    head, scope = c.day.isoformat(), "ten sam termin ±3 dni"
+    if c.day_end:
+        head = f"CAŁY MIESIĄC: {period_label(c.day, c.day_end)} (w polu date wpisz {c.day.isoformat()})"
+        scope = "wszystkie dni tego miesiąca; pisz o miesiącu, nie o jednym dniu"
+    lines = [f"### {head} - STATYSTYKA, NIE PROGNOZA (lata {c.years[0]}-{c.years[-1]}, "
+             f"{c.samples} dni: {scope}), godziny jazdy {c.ride_start:02d}:00-{c.ride_end:02d}:00",
              f"- dni z opadem ≥1 mm w godzinach jazdy: {c.rainy_day_pct:.0f}%",
              f"- mokry start (≥2 mm w {PRE_HOURS} h przed startem): {c.wet_start_pct:.0f}%",
              f"- dni z burzą: {c.storm_pct:.0f}%",

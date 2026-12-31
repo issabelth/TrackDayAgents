@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import date
 
 import streamlit as st
 from streamlit.runtime.scriptrunner import RerunData, get_script_run_ctx
@@ -117,8 +118,46 @@ def model_loading_notice(model_id: str, settings: Settings) -> None:
                 icon=":material/hourglass_top:")
 
 
-def default_model_index(model_ids: list[str], settings: Settings) -> int:
-    return model_ids.index(settings.model) if settings.model in model_ids else 0
+# ---------------------------------------------------------------- ustawienia agentów (zakładka Agent → Model)
+AGENT_NAMES = {"scout": "Poszukiwacz Terminów", "nav": "Nawigator", "wx": "Meteorolog"}
+SAME_MODEL = "— ten sam co wyżej —"
+
+
+@dataclass
+class AgentSettings:
+    model: str
+    api_key: str | None
+    ref_date: date
+
+
+def init_agent_settings(settings: Settings) -> None:
+    """Wartości domyślne; model, którego już nie ma (np. usunięty z Ollamy), wraca do domyślnego."""
+    model_ids = list(model_options(settings.ollama_url))
+    if st.session_state.get("cfg_model") not in model_ids:
+        st.session_state["cfg_model"] = settings.model if settings.model in model_ids else model_ids[0]
+    if not st.session_state.get("cfg_ref_date"):
+        st.session_state["cfg_ref_date"] = date.today()
+    for agent in AGENT_NAMES:
+        if st.session_state.get(f"cfg_model_{agent}") not in [SAME_MODEL, *model_ids]:
+            st.session_state[f"cfg_model_{agent}"] = SAME_MODEL
+
+
+def agent_settings(agent: str, settings: Settings) -> AgentSettings:
+    """Model, klucz i data referencyjna wybrane dla agenta w zakładce Agent → Model."""
+    init_agent_settings(settings)
+    own = st.session_state[f"cfg_model_{agent}"]
+    return AgentSettings(model=st.session_state["cfg_model"] if own == SAME_MODEL else own,
+                         api_key=settings.api_key or st.session_state.get("cfg_api_key") or None,
+                         ref_date=st.session_state["cfg_ref_date"])
+
+
+def model_line(cfg: AgentSettings, settings: Settings) -> None:
+    """Wiersz pod tytułem strony agenta: wybrany model, ewentualnie inna data „dziś” i link do ustawień."""
+    name = model_options(settings.ollama_url).get(cfg.model, cfg.model)
+    other_day = f" · „dziś” = {cfg.ref_date:%d.%m.%Y}" if cfg.ref_date != date.today() else ""
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.caption(f"Model: {name}{other_day}", width="content")
+        st.page_link("app_pages/model.py", label="Zmień", icon=":material/tune:")
 
 
 # bladoczerwony przycisk (ciemny tekst - czytelny w jasnym i ciemnym motywie)

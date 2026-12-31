@@ -279,6 +279,7 @@ class WeatherQuery(BaseModel):
     out_of_scope_reason: str | None = Field(
         description="Gdy in_scope=false: krótko, czego dotyczy pytanie i który agent systemu się tym zajmuje.")
     track: str | None = Field(description="Nazwa toru z pytania (tak jak napisał użytkownik), inaczej null.")
+    city: str | None = Field(description="Miasto z pytania w mianowniku, np. 'w Opolu' -> 'Opole', inaczej null.")
     date_start: str | None = Field(description="Data (pierwszego) dnia jazdy YYYY-MM-DD, inaczej null.")
     date_end: str | None = Field(description="Ostatni dzień YYYY-MM-DD dla kilku dni, inaczej null.")
     start_hour: int | None = Field(description="Godzina rozpoczęcia jazdy 0-23, jeśli podana, inaczej null.")
@@ -360,9 +361,10 @@ class PartOfDayStats(BaseModel):
 
 
 class ClimateStats(BaseModel):
-    """Statystyka z archiwum (ten sam termin ±3 dni z ostatnich lat) - gdy brak prognozy."""
+    """Statystyka z archiwum (ten sam termin ±3 dni albo cały miesiąc z ostatnich lat) - gdy brak prognozy."""
 
     day: date
+    day_end: date | None = Field(default=None, description="Ostatni dzień, gdy statystyka dotyczy całego miesiąca")
     years: list[int]
     samples: int
     ride_start: int
@@ -432,6 +434,7 @@ class WeatherReport(BaseModel):
     lon: float | None = None
     date_start: date | None = None
     date_end: date | None = None
+    whole_month: bool = Field(default=False, description="Pytanie o cały miesiąc - statystyka zamiast dni")
     data_basis: DataBasis = "brak_danych"
     days: list[DayWeather] = Field(default_factory=list)
     climate: list[ClimateStats] = Field(default_factory=list)
