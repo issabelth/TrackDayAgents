@@ -9,7 +9,7 @@ from trackday.config import get_settings
 from trackday.models import SeatInput
 from trackday.tools.dates import date_range
 from trackday.ui_common import get_repo
-from trackday.ui_seats import alert_text, history_chart, seat_rows, watch_form
+from trackday.ui_seats import alert_text, bulk_watch, history_chart, seat_rows, watch_form
 
 settings = get_settings()
 repo = get_repo(str(settings.db_path))
@@ -24,7 +24,8 @@ def stop_watching() -> None:
 
 st.title("Obserwowane / Powiadomienia")
 st.caption(":violet-badge[:material/event_seat: Agent 4 · Strażnik Miejsc] Pilnuje wybranych terminów i grup. "
-           "Powiadomienie pojawia się, gdy miejsc jest mniej niż próg, gdy termin się wyprzeda, gdy miejsce się zwolni albo gdy zmieni się opis na stronie.")
+           "Powiadomienie pojawia się, gdy miejsc jest mniej niż próg, gdy termin się wyprzeda, gdy miejsce się "
+           "zwolni albo gdy zmieni się opis na stronie.")
 
 watched = repo.list_watched()
 if st.button("Sprawdź teraz", type="primary", icon=":material/refresh:", disabled=not watched,
@@ -56,8 +57,16 @@ if any(a.read_at is None for a in alerts):
     st.button("Oznacz jako przeczytane", icon=":material/done_all:", on_click=repo.mark_alerts_read)
 
 st.subheader("Obserwowane terminy")
-with st.expander("Dodaj termin do obserwowanych", icon=":material/add_alert:", key="watch_add"):
-    upcoming = {e.id: e for e in repo.list_events(date_from=date.today(), hide_missing=True)}
+upcoming = {e.id: e for e in repo.list_events(date_from=date.today(), hide_missing=True)}
+with st.expander("Dodaj wiele terminów naraz", icon=":material/playlist_add:", key="watch_bulk"):
+    c1, c2 = st.columns(2)
+    tracks = c1.multiselect("Tory", sorted({e.track for e in upcoming.values()}), key="bulk_tracks",
+                            placeholder="wszystkie")
+    orgs = c2.multiselect("Organizatorzy", sorted({e.organizer for e in upcoming.values()}), key="bulk_orgs",
+                          placeholder="wszyscy")
+    bulk_watch([e for e in upcoming.values() if (not tracks or e.track in tracks)
+                and (not orgs or e.organizer in orgs)], repo, "bulk_w")
+with st.expander("Dodaj jeden termin lub grupę", icon=":material/add_alert:", key="watch_add"):
     picked = st.selectbox(
         "Termin", list(upcoming), index=None, key="watch_event", placeholder="Wpisz tor, datę lub organizatora",
         format_func=lambda i: " · ".join(x for x in (

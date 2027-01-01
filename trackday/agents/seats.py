@@ -430,6 +430,9 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
         skipped = 0
         limit = MAX_WATCHED_PAGES if report.watched_only else MAX_PAGES
         failed: list[str] = []
+        if report.watched_only:  # gdy obserwowanych jest więcej niż limit, kolejne sprawdzenie obejmie pominięte
+            seen = {e.id: max((t for t, _ in self.repository.choice_history(e.id)), default=datetime.min) for e in events}
+            events = sorted(events, key=lambda e: seen[e.id])
 
         def load(key: str, get: PageFetcher, e: TrackDayEvent) -> FetchResult | FetchError | None:
             if key not in pages:
@@ -481,7 +484,9 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
                                    + (f" i {len(failed) - 5} innych" if len(failed) > 5 else "") + ".")
         if skipped:
             report.warnings.append(f"Agent pobiera najwyżej {limit} stron naraz - dla {skipped} terminów pokazano "
-                                   f"dane z bazy. Zawęź pytanie, by sprawdzić je na bieżąco.")
+                                   + ("dane z bazy. Sprawdź ponownie - agent zacznie od najdawniej sprawdzanych."
+                                      if report.watched_only else
+                                      "dane z bazy. Zawęź pytanie, by sprawdzić je na bieżąco."))
         self._step(report, "check_page", f"Pobrano {report.pages_checked} z {len(pages)} stron; odczytano {len(fresh)} "
                                          f"z {len(events)} terminów.", ok=not failed and not skipped)
         return fresh

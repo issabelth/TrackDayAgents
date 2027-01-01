@@ -86,9 +86,7 @@ def _save_watch(event_id: str, repo: EventRepository, key: str) -> None:
 
 
 def _stop_watch(event_id: str, repo: EventRepository, key: str) -> None:
-    for w in repo.list_watched():
-        if w.event_id == event_id:
-            repo.unwatch(event_id, w.choice)
+    unwatch_many([event_id], repo)
     st.session_state[f"{key}_msg"] = "Termin nie jest już obserwowany."
 
 
@@ -131,3 +129,71 @@ def watch_button(e: TrackDayEvent, repo: EventRepository) -> None:
                     icon=":material/visibility:" if watched else ":material/add_alert:", key=f"watch_{e.id}",
                     help="Powiadomienia o wolnych miejscach w tym terminie - strona „Obserwowane / Powiadomienia”."):
         watch_form(saved, repo, f"watch_{e.id}")
+
+
+def watch_many(event_ids: list[str], threshold: int, repo: EventRepository) -> int:
+    """Obserwuje całe terminy; już obserwowane (także tylko grupy) zostają bez zmian. Zwraca liczbę dodanych."""
+    old = {w.event_id for w in repo.list_watched()}
+    added = 0
+    for event_id in event_ids:
+        e = repo.get_event(event_id)
+        if e is not None and event_id not in old:
+            repo.watch(WatchItem(event_id=event_id, threshold=threshold, last_seats=e.seats_left,
+                                 last_note=e.availability_note))
+            added += 1
+    return added
+
+
+def unwatch_many(event_ids: list[str], repo: EventRepository) -> None:
+    for w in repo.list_watched():
+        if w.event_id in event_ids:
+            repo.unwatch(w.event_id, w.choice)
+
+
+def bulk_watch(events: list[TrackDayEvent], repo: EventRepository, key: str) -> None:
+    """Obserwowanie wielu terminów naraz: wszystkich z listy albo zaznaczonych w tabeli."""
+    if msg := st.session_state.pop(f"{key}_msg", None):
+        st.toast(msg, icon=":material/visibility:")
+    events = [e for e in events if (e.date_end or e.date_start) >= date.today()]
+    if not events:
+        st.caption("Brak nadchodzących terminów do obserwowania.")
+        return
+    watched = {w.event_id for w in repo.list_watched()}
+    ids = [e.id for e in events]
+    # Zaznaczenie to numery wierszy, więc po zmianie listy albo zapisie tabela zaczyna od nowa (inny klucz) -
+    # inaczej zaznaczone byłyby inne terminy niż te, które wskazał użytkownik.
+    table_key = f"{key}_rows_{st.session_state.get(f'{key}_round', 0)}_{abs(hash(tuple(ids)))}"
+    picked = st.dataframe(pd.DataFrame([{
+        "Obserwowany": "👁 tak" if e.id in watched else "", "Data": e.date_start, "Do": e.date_end or e.date_start,
+        "Godzina": e.start_time, "Tor": e.track, "Wydarzenie": e.name, "Organizator": e.organizer,
+        "Wolne miejsca": str(e.seats_left) if e.seats_left is not None else e.availability_note or "?",
+        "Cena": f"{e.price:g} {e.currency or ''}".strip() if e.price is not None else None} for e in events]
+    ).dropna(axis=1, how="all"), hide_index=True, on_select="rerun", selection_mode="multi-row", key=table_key,
+        height=min(38 + 35 * len(events), 360), alt="Terminy do zaznaczenia",
+        column_config={c: st.column_config.DateColumn(c, format="DD.MM.YYYY") for c in ("Data", "Do")})
+    chosen = [ids[r] for r in picked.selection.rows if r < len(ids)]
+    target = chosen or ids
+    new, old = [i for i in target if i not in watched], [i for i in target if i in watched]
+
+    def save() -> None:
+        n = watch_many(new, int(st.session_state[f"{key}_limit"]), repo)
+        st.session_state[f"{key}_msg"] = f"Dodano do obserwowanych: {n}."
+        st.session_state[f"{key}_round"] = st.session_state.get(f"{key}_round", 0) + 1
+
+    def stop() -> None:
+        unwatch_many(old, repo)
+        st.session_state[f"{key}_msg"] = f"Usunięto z obserwowanych: {len(old)}."
+        st.session_state[f"{key}_round"] = st.session_state.get(f"{key}_round", 0) + 1
+
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        st.number_input("Powiadom, gdy miejsc jest mniej niż", 1, 100, DEFAULT_THRESHOLD, key=f"{key}_limit", width=270)
+        st.button(f"Obserwuj {'zaznaczone' if chosen else 'wszystkie'} ({len(new)})", key=f"{key}_save",
+                  type="primary", icon=":material/visibility:", disabled=not new, on_click=save)
+        if chosen and old:  # usuwanie tylko po zaznaczeniu, żeby jednym kliknięciem nie skasować całej listy
+            st.button(f"Przestań obserwować zaznaczone ({len(old)})", key=f"{key}_stop",
+                      icon=":material/visibility_off:", on_click=stop)
+    note = ("Pole w nagłówku tabeli zaznacza wszystkie wiersze; kliknięcie nazwy kolumny sortuje. Obserwowany jest cały "
+            "termin - pojedyncze grupy wybierzesz w jego szczegółach. Już obserwowane terminy zachowują swoje ustawienia.")
+    if n_fb := sum(is_facebook_url(e.url) for e in events):
+        note += f" Strony na Facebooku (terminy: {n_fb}) agent nie może sprawdzać sam."
+    st.caption(note)
