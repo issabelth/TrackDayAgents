@@ -94,7 +94,7 @@ Nawigator (wcześniej pytanie i pola były na jednym formularzu i trzeba było p
 <table>
   <tr><th style="width:24%">Obszar</th><th>Co się zmieniło</th></tr>
   <tr><td>Nawigator</td><td>terminy kilkudniowe z pełnym zakresem („21-22.06”); listę terminów w odpowiedzi zawsze wypisuje kod (do 10 pozycji, reszta w tabeli); zdania modelu z niepełną listą terminów lub datą spoza danych są usuwane; „w weekend” liczy kod; „Wawa” = Warszawa</td></tr>
-  <tr><td>Poszukiwacz Terminów</td><td>daty, miejsca i ceny od modelu są sprawdzane z treścią strony (<code>tools/page_dates.py</code>); terminy pominięte przez model czytane są drugi raz, z samego fragmentu strony; ostrzeżenie o datach bez odczytanego terminu; terminy odsyłające na stronę innego organizatora są przy tym pomijane z ostrzeżeniem</td></tr>
+  <tr><td>Poszukiwacz Terminów</td><td>daty, miejsca i ceny od modelu są sprawdzane z treścią strony (<code>tools/page_dates.py</code>); terminy pominięte przez model czytane są drugi raz, z samego fragmentu strony; ostrzeżenie o datach bez odczytanego terminu; terminy odsyłające na stronę innego organizatora są przy tym pomijane z ostrzeżeniem; kod odczytuje cenę „od 450 do 650 zł” i termin „pierwszy weekend lipca”</td></tr>
   <tr><td>Meteorolog</td><td>tor i datę zapisane w pytaniu (także „w weekend”) czyta kod; pytanie o miasto → najbliższy znany tor do 30 km; pytanie o cały miesiąc → statystyka z 10 lat</td></tr>
   <tr><td>Kontrola użytkownika</td><td>„Zgłoś błędny termin” i strona „Do weryfikacji” (Rys. 3) – człowiek zatwierdza, poprawia lub usuwa dane odczytane przez model</td></tr>
   <tr><td>Interfejs</td><td>menu po lewej z osobnymi stronami zamiast zakładek Poszukiwacza, filtry nad kalendarzem, pastelowa kolorystyka (każdy rodzaj elementu ma swój kolor: menu – lawendowy, filtry – niebieski, formularze – miętowy, odpowiedzi agentów – żółty)</td></tr>
@@ -315,14 +315,14 @@ z prawdziwym modelem (<code>scripts/evaluate_lab4.py</code>) i test regresyjny A
 w <code>docs/lab4/</code>.</p>
 
 <h3>5.1. Testy automatyczne (pytest)</h3>
-<p>01.01.2027, Python 3.15, Windows 11: <span class="ok">325 passed</span> (08.12.2026: 194, w Lab 3: 140). Testy Nawigatora –
+<p>01.01.2027, Python 3.15, Windows 11: <span class="ok">344 passed</span> (08.12.2026: 194, w Lab 3: 140). Testy Nawigatora –
 model zastąpiony atrapą <code>FakeLLM</code>, Nominatim i OSRM – atrapami HTTP:</p>
 <table>
   <tr><th style="width:26%">Plik</th><th>Przykładowe przypadki</th></tr>
   <tr><td><code>test_geo_tools.py</code> (16)</td><td>haversine (Warszawa – Tor Poznań ok. 290 km); geokodowanie i pamięć podręczna (drugie zapytanie bez HTTP, także w SQLite); współrzędne wpisane wprost; OSRM <code>table</code> (kolejność lon,lat, km i minuty); trasa nieznana / brak sieci → szacunek; godzina wyjazdu z przerwami i zapasem, także dzień wcześniej</td></tr>
   <tr><td><code>test_navigator_agent.py</code> (37)</td><td>pełny przebieg: tory w zasięgu i terminy tylko z czerwca; odmowa pytania o pogodę bez użycia map; brak miejsca startu → prośba; miejsce startu dopisane przez model → odrzucone; nieznany tor; nieznane miejsce; wyjazd na dzień pierwszego terminu; walidacja błędnych km i godzin; OSRM niedostępny; formularz bez pytania; pamięć podręczna geokodowania; błąd modelu przy odpowiedzi; <b>regresje błędów z testów na żywo</b> (zły miesiąc, „z Łodzi”, powtórzone zdania, zmyślony limit km, miasto z nazwy toru, <b>„brak innych torów w zasięgu”</b> przy 6 torach w limicie, zdania ze zmyśloną liczbą usuwane); <b>bez miejsca startu</b>: wszystkie terminy z czerwca bez geokodowania i bez drugiego wywołania modelu, terminy na jednym torze, formularz bez startu, limit bez startu → prośba o start, długa lista streszczona per tor, <b>zadania innych agentów bez miejsca startu → odmowa przez kod</b>; jeden tor – zdanie wstępne bez „najbliżej” i „z 1 torów”</td></tr>
   <tr><td><code>test_navigator_dates.py</code> (28)</td><td>pełne zakresy dni w odpowiedzi, komplet terminów wypisany przez kod, usuwanie zdań z częścią terminów lub datą spoza danych, „w weekend” liczony przez kod, „z Wawy” → Warszawa</td></tr>
-  <tr><td>po 08.12.2026 – pozostałe</td><td><code>test_page_dates.py</code> (28) i <code>test_reread.py</code> (14) – sprawdzanie dat i cen ze stroną, drugie czytanie, terminy innych organizatorów; <code>test_weather_questions.py</code> (26) – miasta, daty i miesiące; <code>test_reported.py</code> (9) – zgłaszanie, poprawki i usuwanie terminów; <code>test_pages.py</code> (15) – strony aplikacji; <code>test_llm_warmup.py</code> (11) – wczytywanie modelu w tle</td></tr>
+  <tr><td>po 08.12.2026 – pozostałe</td><td><code>test_page_dates.py</code> (47) i <code>test_reread.py</code> (14) – sprawdzanie dat i cen ze stroną, drugie czytanie, terminy innych organizatorów; <code>test_weather_questions.py</code> (26) – miasta, daty i miesiące; <code>test_reported.py</code> (9) – zgłaszanie, poprawki i usuwanie terminów; <code>test_pages.py</code> (15) – strony aplikacji; <code>test_llm_warmup.py</code> (11) – wczytywanie modelu w tle</td></tr>
   <tr><td><code>test_storage.py</code></td><td>m.in. odczyt pojedynczego terminu po id (okno „Szczegóły” w Nawigatorze)</td></tr>
 </table>
 
@@ -378,7 +378,7 @@ i 11 przypadków szczególnych) dała:</p>
   <div><b>8/11</b><span>przypadki szczególne (Lab 2 i 3: 8/11)</span></div>
 </div>
 <p>Te same trzy niezaliczone przypadki co w Lab 2 i 3 (B1 rok w dacie, B2 przedział cen, B5 „pierwszy weekend lipca”).
-<b>Dodanie Nawigatora nie zmieniło działania Agentów 1 i 3.</b> Wynik po późniejszej rozbudowie Poszukiwacza – p. 5.8. Raport: <code>docs/lab4/regresja_agent1_ollama_qwen2.5_7b.md</code>.</p>
+<b>Dodanie Nawigatora nie zmieniło działania Agentów 1 i 3.</b> Wynik po późniejszej rozbudowie Poszukiwacza (11/11) – p. 5.8. Raport: <code>docs/lab4/regresja_agent1_ollama_qwen2.5_7b.md</code>.</p>
 
 <h3>5.5. Poprawki po testach – pięć serii</h3>
 <div class="kpi">
@@ -448,24 +448,27 @@ pewniejszą drogą pozostaje formularz albo silniejszy model.</p>
 
 <h3>5.8. Powtórzenie testów po aktualizacji aplikacji – seria 6 (01.01.2027)</h3>
 <p>Po zmianach z p. 1.1 powtórzono oba zestawy z tym samym modelem (<code>qwen2.5:7b</code>): 6a – przed poprawkami, 6b – po
-naprawieniu dwóch błędów, które pokazała seria 6a.</p>
+naprawieniu dwóch błędów z serii 6a, 6c – po naprawieniu przypadków B2 i B5, niezaliczonych od Lab 2.</p>
 <table>
-  <tr><th>Test</th><th style="width:20%">08.12.2026 (seria 5b)</th><th style="width:20%">seria 6a</th><th style="width:20%">seria 6b</th></tr>
-  <tr><td>Trzej agenci (p. 5.2)</td><td>18/18</td><td><b>17/18</b></td><td><b>18/18</b></td></tr>
-  <tr><td>Agent 1: precyzja</td><td>100%</td><td><b>95%</b> (20 z 21)</td><td><b>100%</b></td></tr>
-  <tr><td>Agent 1: pełność</td><td>100%</td><td>100%</td><td>100%</td></tr>
-  <tr><td>Agent 1: przypadki szczególne</td><td>8/11</td><td>9/11</td><td>9/11</td></tr>
+  <tr><th>Test</th><th style="width:19%">08.12.2026</th><th style="width:16%">seria 6a</th><th style="width:16%">seria 6b</th><th style="width:16%">seria 6c</th></tr>
+  <tr><td>Trzej agenci (p. 5.2)</td><td>18/18</td><td><b>17/18</b></td><td>18/18</td><td><b>18/18</b></td></tr>
+  <tr><td>Agent 1: precyzja</td><td>100%</td><td><b>95%</b> (20 z 21)</td><td>100%</td><td><b>100%</b></td></tr>
+  <tr><td>Agent 1: pełność</td><td>100%</td><td>100%</td><td>100%</td><td><b>100%</b></td></tr>
+  <tr><td>Agent 1: przypadki szczególne</td><td>8/11</td><td>9/11</td><td>9/11</td><td><b>11/11</b></td></tr>
 </table>
 <table class="small">
-  <tr><th style="width:24%">Błąd w serii 6a</th><th style="width:34%">Przyczyna</th><th>Poprawka i sprawdzenie</th></tr>
+  <tr><th style="width:24%">Błąd</th><th style="width:34%">Przyczyna</th><th>Poprawka i sprawdzenie</th></tr>
   <tr><td><b>N8:</b> „w weekend” → 7–8.01 (czwartek i piątek) zamiast 2–3.01</td><td>daty przepisywał model z kalendarza dni; data referencyjna to dzień uruchomienia, więc kalendarz był inny niż w grudniu</td><td>najbliższy weekend liczy kod (<code>weekend_range</code>), także u Meteorologa; inne weekendy („w przyszły weekend”, „za dwa tygodnie”) nadal interpretuje model. W serii 6b model znów podał 7–8.01, a kod poprawił na 2–3.01 <span class="ok">✓</span></td></tr>
   <tr><td><b>Agent 1:</b> nadmiarowy termin 22.05, Silesia Ring (Track Riders Club)</td><td>strona wspomina o torowaniu innego organizatora (MotoTor); gdy model pominął je w pierwszym czytaniu, drugie czytanie przypisało je Track Riders Club, więc deduplikacja nie połączyła wpisów</td><td>drugie czytanie pomija termin, który odsyła na inną stronę, jeśli pozostałe terminy mają własne podstrony; użytkownik dostaje ostrzeżenie z datą i linkiem. W serii 6b model sam odczytał termin z właściwym organizatorem, dlatego poprawkę sprawdzono osobno, odtwarzając pominięcie na tej samej stronie: bez niej błąd wraca, z nią nie <span class="ok">✓</span></td></tr>
+  <tr><td><b>B2:</b> „14.08.2027. Cena od 450 do 650 zł” → brak wydarzenia</td><td>dwie przyczyny: kod nie rozpoznawał pełnej daty przed kropką kończącą zdanie i odrzucał termin; model zapisał sam opis ceny, bez liczby</td><td>data na końcu zdania jest rozpoznawana; najniższą cenę odczytuje z opisu kod, jeśli ta cena stoi na stronie (zaliczki i dopłaty są pomijane) → 450 PLN <span class="ok">✓</span></td></tr>
+  <tr><td><b>B5:</b> „pierwszy weekend lipca 2027” → 1.07 (czwartek)</td><td>model wpisał pierwszy dzień miesiąca</td><td>sobotę liczy kod (pierwszy weekend = z pierwszą sobotą miesiąca) → 3.07; pewność najwyżej 0,6 i uwaga, że data jest przybliżona <span class="ok">✓</span></td></tr>
 </table>
 <ul>
   <li><b>N3:</b> OSRM podaje dziś nieco inne trasy – najbliżej Krakowa jest Autodrom Jastrząb (174 km, 2 h 01 min), a nie Silesia Ring (189 km, 2 h 03 min).</li>
-  <li><b>Agent 1, przypadek B1</b> (data bez roku) jest teraz zaliczony – rok sprawdza kod; nadal niezaliczone są B2 i B5.</li>
+  <li><b>Agent 1, przypadek B1</b> (data bez roku) jest teraz zaliczony – rok sprawdza kod.</li>
+  <li><b>Pozostałe niezgodności Agenta 1:</b> w zestawie wzorcowym model nie odczytuje 2 z 20 cen (zgodność ceny 90%, jak 08.12.2026).</li>
 </ul>
-<p>Raporty: <code>docs/lab4/aktualizacja_2027-01-01/</code> (6a) i <code>docs/lab4/aktualizacja_2027-01-01/po_poprawkach/</code> (6b).</p>
+<p>Raporty: <code>docs/lab4/aktualizacja_2027-01-01/</code> (6a), podkatalogi <code>po_poprawkach/</code> (6b) i <code>po_poprawkach_cen_i_dat/</code> (6c).</p>
 
 <!-- ============================================================ -->
 <h2>6. Problemy, ograniczenia i elementy do wdrożenia</h2>
@@ -522,7 +525,7 @@ naprawieniu dwóch błędów, które pokazała seria 6a.</p>
   <tr><td>Agent 5 – Doradca</td><td>ranking i rekomendacja „kup teraz / poczekaj” z dystansu (Nawigator, <code>EventRoute</code>), pogody (Meteorolog) i dostępności (Strażnik); czat</td></tr>
   <tr><td>Orkiestracja LangGraph</td><td>automatyczny przepływ: Agent 1 → (2, 3, 4 równolegle) → 5; Nawigator jako węzeł z miejscem startu z profilu użytkownika</td></tr>
   <tr><td>Nawigator – rozwój</td><td>współrzędne torów zagranicznych z terminów; walidacja liczb godzin („4 h”) w odpowiedzi, sprawdzanie „najbliżej” także w odmienionych nazwach torów, agent wskazywany z zamkniętej listy w schemacie; zapamiętane miejsce startu w profilu; filtr odległości na stronie „Terminy”; dojazd z przyczepą (wolniejsza średnia)</td></tr>
-  <tr><td>Poszukiwacz – rozwój</td><td>ceny zależne od grupy („od 450 zł”, B2) i terminy opisowe („pierwszy weekend lipca”, B5)</td></tr>
+  <tr><td>Poszukiwacz – rozwój</td><td>dwie nieodczytane ceny z zestawu wzorcowego (p. 5.8); inne terminy opisowe („w przyszłą sobotę”) – dziś wyznacza je model</td></tr>
   <tr><td>Meteorolog – rozwój</td><td>pytania o kilka torów naraz (dziś agent sprawdza jeden i prosi o osobne pytanie); pytania o miesiąc i kontrola daty z pytania – zrobione</td></tr>
   <tr><td>Pozostałe</td><td>logowanie (w tym uprawnienia do weryfikacji terminów) i Kalendarz Google, Playwright dla stron dynamicznych, Chroma (etap 2), JEV / BASAL</td></tr>
 </table>

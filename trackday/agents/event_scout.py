@@ -43,7 +43,8 @@ from trackday.tools.html_clean import extract_links, html_to_text, split_into_ch
 from trackday.tools.normalize import (
     ISSUE_FOREIGN_PRICE, ISSUE_NOISE_PRICE, ISSUE_ONE_DAY, ISSUE_UNKNOWN_TRACK, build_tracks, deduplicate,
     default_track_defs, event_id, match_track)
-from trackday.tools.page_dates import PageDate, PageDates, is_sold_out, number_used_otherwise, price_in_block
+from trackday.tools.page_dates import (
+    PageDate, PageDates, is_sold_out, lowest_price, number_used_otherwise, price_in_block)
 from trackday.tools.variants import extract_variants
 from trackday.tools.security import detect_injection, same_site, sanitize_text, wrap_untrusted
 
@@ -584,6 +585,8 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 issues.append(checked.note)
             if checked.end_removed:
                 issues.append(ISSUE_ONE_DAY)
+            if checked.approximate:
+                ev.confidence = min(ev.confidence, 0.6)
             if checked.match is not None:
                 block = checked.match.block
         if start < ref:
@@ -621,6 +624,10 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
         v_prices = [v.price for v in variants if v.price is not None]
         if v_prices:  # cena ze sklepu (najniższa z wariantów) jest pewniejsza niż odczyt modelu
             price, ev.currency = min(v_prices), next(v.currency for v in variants if v.price == min(v_prices))
+        if price is None and ev.price is None and (low := lowest_price(ev.price_note, (block or dates.text)
+                                                                       if dates is not None else None)):
+            price, ev.currency = low
+            issues.append("najniższa cena odczytana z opisu ceny")
         if ev.price is not None and ev.price < 0:
             issues.append("ujemna cena - pominięto")
         currency = (ev.currency or "").upper().strip() or None
