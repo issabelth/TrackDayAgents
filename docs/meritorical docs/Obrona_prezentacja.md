@@ -9,6 +9,16 @@
 - **Trzymanie się roli:** nie odpowiada na pytania o pogodę czy zakup, bo to zadania innych agentów.
 - **Potoczne nazwy:** „Wawa” i „z Wawy” w pytaniu o dojazd oznaczają Warszawę (reguła w kodzie).
 
+## Obserwowanie terminów (Strażnik Miejsc, Lab 5)
+
+- **Jeden termin:** przycisk „Obserwuj” w szczegółach terminu; można wybrać cały termin albo konkretne grupy, np. żółtą.
+- **Wiele naraz:** w Terminach filtruję np. Tor Poznań i jednym kliknięciem obserwuję wszystkie albo zaznaczone terminy.
+- **Własny próg:** np. „powiadom, gdy miejsc jest mniej niż 3”.
+- **Kiedy jest powiadomienie:** mało miejsc, wyprzedane, zwolniło się miejsce albo zmienił się opis na stronie (gdy organizator nie podaje liczby, np. CR Moto).
+- **Bez powtórek:** powiadomienie pojawia się tylko przy zmianie od ostatniego sprawdzenia.
+- **Sprawdza kod, nie model:** liczby pochodzą ze stron organizatorów. Sprawdzanie uruchamia użytkownik; praca w tle i e-maile to kolejny etap.
+- **W kalendarzu** obserwowany termin ma ikonę oka.
+
 ## Cała aplikacja
 
 - **Menu po lewej:** Agenci, Terminy, Mapa, Źródła, Tory, Agent, Obserwowane / Powiadomienia; „Agenci” i „Agent” są rozwijane.

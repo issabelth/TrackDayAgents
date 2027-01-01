@@ -66,14 +66,14 @@ więc zawsze widać, który agent realizuje zadanie.</p>
   <tr><th style="width:25%">Element</th><th>Co zawiera</th></tr>
   <tr><td>Agenci → Strażnik Miejsc (<code>/miejsca</code>) – <b>nowe</b></td><td>przełącznik „Pytanie / Formularz” (jak u Nawigatora i Meteorologa); przełącznik „Sprawdź teraz na stronach organizatorów”; wynik: liczby terminów, odpowiedź, tabela terminów i grup z liczbą miejsc, ceną, zmianą i przyciskiem „Obserwuj”, wykres liczby miejsc w czasie, ślad działania, eksport JSON</td></tr>
   <tr><td>Obserwowane / Powiadomienia – <b>działa od Lab 5</b></td><td>obserwowane terminy i grupy z progiem, dodawane pojedynczo lub grupowo (np. cały tor); przycisk „Sprawdź teraz” (bez modelu językowego), lista powiadomień; liczba nieprzeczytanych jest widoczna w menu</td></tr>
-  <tr><td>Szczegóły terminu</td><td>nowy przycisk „Sprawdź miejsca” – otwiera formularz Strażnika z wybranym terminem</td></tr>
+  <tr><td>Szczegóły terminu</td><td>nowy przycisk „Sprawdź miejsca” – otwiera formularz Strażnika z wybranym terminem; przycisk „Obserwuj” – cały termin lub grupy, próg</td></tr>
   <tr><td>Agent → O agencie</td><td>czwarta zakładka: rola, przepływ, prompty i schematy JSON Strażnika</td></tr>
   <tr><td>Poszukiwacz, Nawigator, Meteorolog</td><td>bez zmian w kodzie agentów</td></tr>
 </table>
 <p><b>Uruchomienie</b> – bez zmian: <code>.venv\Scripts\python.exe -m streamlit run app.py</code> (Ollama z modelem
 <code>qwen2.5:7b</code> lub klucz API Anthropic).</p>
 <figure>
-  <img src="../img/lab5_straznik_formularz.png" alt="Strona Strażnika Miejsc – formularz" style="max-height:56mm">
+  <img src="../img/lab5_straznik_formularz.png" alt="Strona Strażnika Miejsc – formularz" style="max-height:50mm">
   <figcaption>Rys. 1. Strona Strażnika Miejsc w trybie „Formularz”; w menu widać wszystkich czterech agentów.</figcaption>
 </figure>
 
@@ -126,7 +126,7 @@ warstwę modelu, bazę i pobieranie stron.</p>
   <tr><td><code>SeatInput</code> (wejście)</td><td>pytanie albo pola formularza: terminy, tor, organizator, grupa, zakres dat, próg, tylko obserwowane; czy sprawdzić strony, czy dodać komentarz modelu, data referencyjna</td></tr>
   <tr><td><code>SeatQuery</code> (LLM 1)</td><td>czy w zakresie, właściwy agent, tor, organizator, grupa, daty, próg, podejrzane polecenia</td></tr>
   <tr><td><code>SeatStatus</code> (kod)</td><td>termin lub sesja × grupa: wolne miejsca, stan (są miejsca / mało / wyprzedane / brak liczby), cena, źródło i czas odczytu, trend – <b>kontrakt dla Doradcy</b></td></tr>
-  <tr><td><code>SeatAlert</code> (kod)</td><td>powiadomienie: mało miejsc, wyprzedane, zwolniło się miejsce</td></tr>
+  <tr><td><code>SeatAlert</code> (kod)</td><td>powiadomienie: mało miejsc, wyprzedane, zwolniło się miejsce, zmiana opisu na stronie</td></tr>
   <tr><td><code>SeatAnswer</code> (LLM 2)</td><td>komentarz i ostrzeżenia</td></tr>
   <tr><td><code>SeatReport</code></td><td>wszystko powyżej, komunikat odmowy lub prośby o doprecyzowanie, uwagi walidacji, ślad kroków, tokeny</td></tr>
 </table>
@@ -260,12 +260,16 @@ Lab 4</b>. Nadal nieodczytane są 2 z 20 cen. Raport: <code>docs/lab5/regresja_a
   <figcaption>Rys. 2. „Czy w JC Group w styczniu są jeszcze miejsca dla początkujących?” – wynik; agent odczytał 8 stron JC Group. Liczby w tabeli są prawdziwe (01.01.2027). Zrzut na kopii bazy: wcześniejsze odczyty na wykresie (28–31.12) <b>dodano na potrzeby zrzutu</b>, dlatego pojawiło się też powiadomienie.</figcaption>
 </figure>
 <figure>
-  <img src="../img/lab5_obserwowane.png" alt="Obserwowane i powiadomienia" style="max-height:135mm">
-  <figcaption>Rys. 3. „Obserwowane / Powiadomienia” na tej samej kopii bazy. Ponowne sprawdzenie nie tworzy drugiego powiadomienia o tym samym („Nowe powiadomienia: 0”).</figcaption>
+  <img src="../img/lab5_obserwowane.png" alt="Obserwowane i powiadomienia" style="max-height:118mm">
+  <figcaption>Rys. 3. „Obserwowane / Powiadomienia” na tej samej kopii bazy: dwie obserwowane grupy, powiadomienie o małej liczbie miejsc i dodawanie terminów pojedynczo lub wielu naraz.</figcaption>
+</figure>
+<figure>
+  <img src="../img/lab5_obserwuj_grupowo.png" alt="Grupowe dodawanie do obserwowanych" style="max-height:98mm">
+  <figcaption>Rys. 4. Obserwowanie grupowe w zakładce „Terminy”: filtr „Tor Poznań”, zaznaczone 15 z 16 terminów, wspólny próg.</figcaption>
 </figure>
 <figure>
   <img src="../img/lab5_straznik_odmowa.png" alt="Odmowa – zadanie Meteorologa" style="max-height:100mm">
-  <figcaption>Rys. 4. Rozdzielenie ról: pytanie o pogodę zadane Strażnikowi – odmowa ze wskazaniem Meteorologa.</figcaption>
+  <figcaption>Rys. 5. Rozdzielenie ról: pytanie o pogodę zadane Strażnikowi – odmowa ze wskazaniem Meteorologa.</figcaption>
 </figure>
 
 <h2>6. Problemy, ograniczenia i elementy do wdrożenia</h2>
