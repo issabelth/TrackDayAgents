@@ -65,7 +65,7 @@ więc zawsze widać, który agent realizuje zadanie.</p>
 <table>
   <tr><th style="width:25%">Element</th><th>Co zawiera</th></tr>
   <tr><td>Agenci → Strażnik Miejsc (<code>/miejsca</code>) – <b>nowe</b></td><td>przełącznik „Pytanie / Formularz” (jak u Nawigatora i Meteorologa); przełącznik „Sprawdź teraz na stronach organizatorów”; wynik: liczby terminów, odpowiedź, tabela terminów i grup z liczbą miejsc, ceną, zmianą i przyciskiem „Obserwuj”, wykres liczby miejsc w czasie, ślad działania, eksport JSON</td></tr>
-  <tr><td>Obserwowane / Powiadomienia – <b>działa od Lab 5</b></td><td>obserwowane terminy i grupy z progiem, dodawane tutaj albo w szczegółach terminu; przycisk „Sprawdź teraz” (bez modelu językowego), lista powiadomień; liczba nieprzeczytanych jest widoczna w menu</td></tr>
+  <tr><td>Obserwowane / Powiadomienia – <b>działa od Lab 5</b></td><td>obserwowane terminy i grupy z progiem, dodawane pojedynczo lub grupowo (np. cały tor); przycisk „Sprawdź teraz” (bez modelu językowego), lista powiadomień; liczba nieprzeczytanych jest widoczna w menu</td></tr>
   <tr><td>Szczegóły terminu</td><td>nowy przycisk „Sprawdź miejsca” – otwiera formularz Strażnika z wybranym terminem</td></tr>
   <tr><td>Agent → O agencie</td><td>czwarta zakładka: rola, przepływ, prompty i schematy JSON Strażnika</td></tr>
   <tr><td>Poszukiwacz, Nawigator, Meteorolog</td><td>bez zmian w kodzie agentów</td></tr>
@@ -186,7 +186,7 @@ i rekomendację. Po Lab 5 działa czterech z pięciu agentów, czyli komplet źr
 
 <h2 class="pb">5. Testy i wyniki</h2>
 <div class="kpi">
-  <div><b>423</b><span>testów pytest – wszystkie zaliczone</span></div>
+  <div><b>425</b><span>testów pytest – wszystkie zaliczone</span></div>
   <div><b>22/22</b><span>testy czterech agentów z modelem (ostatnia seria)</span></div>
   <div><b>11/11</b><span>regresja Agenta 1 – przypadki szczególne</span></div>
   <div><b>100% / 100%</b><span>regresja Agenta 1 – precyzja / pełność</span></div>
@@ -196,9 +196,9 @@ i rekomendację. Po Lab 5 działa czterech z pięciu agentów, czyli komplet źr
 powtarzalny. Pełne raporty: <code>docs/lab5/</code>.</p>
 
 <h3>5.1. Testy automatyczne (pytest)</h3>
-<p>Przed Lab 5 były 344 testy, doszło 79. Nowe: <code>test_seat_tools.py</code> (36) – odczyt miejsc z tekstu i wariantów,
-próg, powiadomienia, trend, grupy; <code>test_seat_agent.py</code> (40) – przebieg agenta z atrapą modelu i stron, odmowy, walidacja,
-awaria strony i modelu; <code>test_pages.py</code> (+3) – nowe strony aplikacji. Testy pozostałych agentów przechodzą bez zmian.</p>
+<p>Przed Lab 5 były 344 testy, doszło 81. Nowe: <code>test_seat_tools.py</code> (36) – odczyt miejsc z tekstu i wariantów,
+próg, powiadomienia, trend, grupy; <code>test_seat_agent.py</code> (41) – przebieg agenta z atrapą modelu i stron, odmowy, walidacja,
+awaria strony i modelu; <code>test_pages.py</code> (+4) – nowe strony aplikacji. Testy pozostałych agentów przechodzą bez zmian.</p>
 
 <h3>5.2. Zadania zgodne z rolą</h3>
 <table class="small">

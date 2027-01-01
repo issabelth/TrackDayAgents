@@ -11,6 +11,7 @@ from trackday.config import get_settings
 from trackday.evaluation import golden_as_events
 from trackday.models import EventVariant, SeatAlert, WatchItem
 from trackday.storage.db import EventRepository
+from trackday.ui_seats import unwatch_many
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ["poszukiwacz", "nawigator", "meteorolog", "terminy", "mapa", "zrodla", "tory", "raport", "o_agencie", "model",
@@ -89,7 +90,7 @@ def test_watched_page_shows_alerts_and_menu_counter(app):
     app.switch_page("app_pages/obserwowane.py").run()
     assert not app.exception, app.exception
     assert any("zostało tylko: 2 wolne miejsca" in m.value for m in app.markdown)
-    assert len(app.dataframe) == 1
+    assert len(app.dataframe) == 2  # do dodania + obserwowane
 
 
 def test_watch_event_from_details_and_from_watched_page(app):
@@ -111,4 +112,28 @@ def test_watch_event_from_details_and_from_watched_page(app):
     app.multiselect(key=f"add_{e.id}_what").set_value(["B"])
     app.button(key=f"add_{e.id}_save").click().run()
     assert not app.exception, app.exception
-    assert [(w.choice, w.last_seats) for w in repo.list_watched()] == [("B", 5)] and len(app.dataframe) == 1
+    assert [(w.choice, w.last_seats) for w in repo.list_watched()] == [("B", 5)] and len(app.dataframe) == 2  # do dodania + obserwowane
+
+
+def test_bulk_watch_filtered_track(app):
+    repo = ui_common.get_repo(str(get_settings().db_path))
+    track = "Tor Poznań"
+    ids = {e.id for e in repo.list_events() if e.track == track}
+    others = {e.id for e in repo.list_events()} - ids
+    mine = min(ids)
+    repo.watch(WatchItem(event_id=mine, threshold=7))  # własny próg zostaje
+    app.session_state["f_tracks"] = [track]
+    app.switch_page("app_pages/terminy.py").run()
+    app.number_input(key="bulk_limit").set_value(4)
+    app.button(key="bulk_save").click().run()
+    assert not app.exception, app.exception
+    got = {w.event_id: w.threshold for w in repo.list_watched()}
+    assert len(ids) > 1 and others and got == {i: 7 if i == mine else 4 for i in ids}
+    assert app.button(key="bulk_save").disabled
+
+    app.switch_page("app_pages/obserwowane.py").run()
+    app.multiselect(key="bulk_tracks").set_value([track]).run()
+    assert not app.exception and app.button(key="bulk_w_save").disabled
+    assert not [b for b in app.button if b.key == "bulk_w_stop"]  # usuwanie dopiero po zaznaczeniu
+    unwatch_many([mine], repo)
+    assert {w.event_id for w in repo.list_watched()} == ids - {mine}

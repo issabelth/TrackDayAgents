@@ -19,7 +19,7 @@ Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab5_Izabela Gańko.pdf`]
   usuwane. Pytania spoza roli – odmowa ze wskazaniem właściwego agenta.
 - **Obserwowane / Powiadomienia** (`/obserwowane`): lista obserwowanych terminów i grup z progiem; powiadomienie w aplikacji,
   gdy zostaje mniej miejsc niż próg, termin się wyprzeda albo miejsce się zwolni. Sprawdzanie uruchamia użytkownik.
-- **Testy:** `pytest` – 423 testy; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
+- **Testy:** `pytest` – 425 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
   ([`docs/lab5/`](docs/lab5/)); regresja Agenta 1: 11/11.
 
 ```powershell
@@ -257,6 +257,7 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
 - **O agencie:** rola, prompt systemowy i schemat JSON wyniku.
 - **Obserwowane / Powiadomienia:** terminy i grupy pilnowane przez Strażnika Miejsc, powiadomienia, wykres liczby miejsc.
   Termin dodaje się tu, przyciskiem „Obserwuj” w szczegółach terminu (Terminy, Nawigator) albo w wynikach Strażnika;
+  wiele naraz – „Obserwuj grupowo terminy z filtrów” (np. cały Tor Poznań) w Terminach albo „Dodaj wiele terminów naraz” tutaj;
   w kalendarzu obserwowane terminy mają ikonę oka. Gdy strona nie podaje liczby miejsc, powiadomienie dotyczy zmiany opisu.
 
 ## 5. Uruchomienie

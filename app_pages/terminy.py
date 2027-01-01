@@ -12,6 +12,7 @@ from trackday.models import ScoutReport
 from trackday.tools.dates import date_range
 from trackday.ui_common import event_details, get_repo
 from trackday.ui_events import filters_panel
+from trackday.ui_seats import bulk_watch
 from trackday.ui_theme import theme_css
 from trackday.views import (MONTHS, WEEKDAYS, DayGroup, by_date, chip_label, day_key, month_weeks, overlaps,
                             period_title, shift_month, track_colors, week_of)
@@ -50,6 +51,8 @@ elif not events:
     st.info(f"Żaden z zapisanych terminów ({n_saved}) nie pasuje do filtrów - zmień je powyżej "
             "albo kliknij **Wyczyść filtry**.")
 else:
+    with st.expander(f"Obserwuj grupowo terminy z filtrów ({len(events)})", icon=":material/add_alert:", key="bulk_box"):
+        bulk_watch(events, repo, "bulk")
     colors = track_colors(days)
     on_date = by_date(days)
     watched_ids = {w.event_id for w in repo.list_watched()}

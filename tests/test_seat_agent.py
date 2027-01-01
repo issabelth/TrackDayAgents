@@ -239,3 +239,19 @@ def test_watched_event_without_number_alerts_on_new_description(repo):
     assert alerts == [[], [("opis", None, "80% or more booked")], [], [("wyprzedane", 0, None)],
                       [("opis", None, "50% or more booked")]]
     assert repo.list_alerts()[0].note == "50% or more booked" and repo.list_alerts()[0].seats_left is None
+
+
+def test_watched_over_page_limit_are_checked_next_time(repo, monkeypatch):
+    monkeypatch.setattr("trackday.agents.seats.MAX_WATCHED_PAGES", 1)
+    with repo._conn() as c:  # odczyty mają dokładność do sekundy - dane startowe muszą być starsze
+        c.execute("UPDATE seat_history SET checked_at='2027-01-01T10:00:00'")
+    for event_id in ("list", "july"):
+        repo.watch(WatchItem(event_id=event_id))
+    pages = Pages(list="<p>12.06.2027 Tor Poznań, 9 wolnych miejsc</p>",
+                  july="<p>03.07.2027 Tor Poznań, 8 wolnych miejsc</p>")
+    checked = []
+    for _ in range(2):
+        rep, _, _ = ask(repo, pages=pages, watched_only=True, comment=False)
+        checked.append({i.event_id for i in rep.items if i.source == "strona"})
+        assert any("Sprawdź ponownie" in w for w in rep.warnings)
+    assert len(checked[0]) == 1 and checked[0] | checked[1] == {"list", "july"}

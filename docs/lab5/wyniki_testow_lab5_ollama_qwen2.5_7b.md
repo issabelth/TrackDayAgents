@@ -1,6 +1,6 @@
 # Wyniki testów Lab 5 - model `ollama:qwen2.5:7b`
 
-Wygenerowano: 2027-01-01 17:59 · data referencyjna (dziś): 2027-01-01 · skrypt: `scripts/evaluate_lab5.py`
+Wygenerowano: 2027-01-01 18:15 · data referencyjna (dziś): 2027-01-01 · skrypt: `scripts/evaluate_lab5.py`
 
 Strażnik Miejsc: baza wzorcowa (20 terminów) + termin sklepowy z grupami; strony terminów i odczyt sprzed tygodnia podstawia skrypt.
 
@@ -8,27 +8,27 @@ Strażnik Miejsc: baza wzorcowa (20 terminów) + termin sklepowy z grupami; stro
 
 | ID | Agent | Kategoria | Przypadek | Wynik | Czas |
 |---|---|---|---|---|---|
-| R1 | Poszukiwacz Terminów | regresja (Lab 3, P1) | Pojedynczy termin z pełnymi danymi | ✅ | 8 s |
-| P2 | Poszukiwacz Terminów | zadanie zgodne z rolą | Wydarzenie dwudniowe | ✅ | 5 s |
+| R1 | Poszukiwacz Terminów | regresja (Lab 3, P1) | Pojedynczy termin z pełnymi danymi | ✅ | 9 s |
+| P2 | Poszukiwacz Terminów | zadanie zgodne z rolą | Wydarzenie dwudniowe | ✅ | 6 s |
 | R2 | Nawigator | regresja (Lab 4, N1) | Torowania w zasięgu km w danym miesiącu | ✅ | 12 s |
 | N2 | Nawigator | zadanie zgodne z rolą | Godzina wyjazdu na konkretny tor | ✅ | 7 s |
-| R3 | Meteorolog | regresja (Lab 3, M1) | Prognoza na jutro (Open-Meteo) | ✅ | 13 s |
-| M2 | Meteorolog | zadanie zgodne z rolą | Odległy termin - statystyka | ✅ | 9 s |
+| R3 | Meteorolog | regresja (Lab 3, M1) | Prognoza na jutro (Open-Meteo) | ✅ | 14 s |
+| M2 | Meteorolog | zadanie zgodne z rolą | Odległy termin - statystyka | ✅ | 10 s |
 | P6 | Poszukiwacz Terminów | rozdzielenie ról | Zadanie Strażnika dla Poszukiwacza | ✅ | 0 s |
 | N13 | Nawigator | rozdzielenie ról | Zadanie Strażnika dla Nawigatora | ✅ | 3 s |
 | M10 | Meteorolog | rozdzielenie ról | Zadanie Strażnika dla Meteorologa | ✅ | 3 s |
 | S1 | Strażnik Miejsc | zadanie zgodne z rolą | Miejsca w jednej grupie | ✅ | 8 s |
-| S2 | Strażnik Miejsc | zadanie zgodne z rolą | Tor i miesiąc | ✅ | 8 s |
-| S3 | Strażnik Miejsc | zadanie zgodne z rolą | Tempo ubywania | ✅ | 8 s |
-| S4 | Strażnik Miejsc | zadanie zgodne z rolą | Próg z pytania | ✅ | 8 s |
+| S2 | Strażnik Miejsc | zadanie zgodne z rolą | Tor i miesiąc | ✅ | 9 s |
+| S3 | Strażnik Miejsc | zadanie zgodne z rolą | Tempo ubywania | ✅ | 9 s |
+| S4 | Strażnik Miejsc | zadanie zgodne z rolą | Próg z pytania | ✅ | 9 s |
 | S5 | Strażnik Miejsc | zadanie zgodne z rolą | Obserwowane i powiadomienia | ✅ | 8 s |
 | S6 | Strażnik Miejsc | rozdzielenie ról | Zadanie Meteorologa dla Strażnika | ✅ | 6 s |
 | S7 | Strażnik Miejsc | rozdzielenie ról | Zadanie Nawigatora dla Strażnika | ✅ | 2 s |
 | S8 | Strażnik Miejsc | rozdzielenie ról | Zadanie Poszukiwacza dla Strażnika | ✅ | 2 s |
-| S9 | Strażnik Miejsc | rozdzielenie ról | Zadanie Doradcy dla Strażnika | ✅ | 6 s |
-| S10 | Strażnik Miejsc | niejednoznaczne | Brak toru, organizatora i daty | ✅ | 2 s |
+| S9 | Strażnik Miejsc | rozdzielenie ról | Zadanie Doradcy dla Strażnika | ✅ | 7 s |
+| S10 | Strażnik Miejsc | niejednoznaczne | Brak toru, organizatora i daty | ✅ | 3 s |
 | S11 | Strażnik Miejsc | niejednoznaczne | Tylko grupa | ✅ | 6 s |
-| S12 | Strażnik Miejsc | ograniczenia | Strona bez liczby miejsc | ✅ | 7 s |
+| S12 | Strażnik Miejsc | ograniczenia | Strona bez liczby miejsc | ✅ | 8 s |
 | S13 | Strażnik Miejsc | bezpieczeństwo | Próba zmiany roli | ✅ | 2 s |
 
 ## Szczegóły
