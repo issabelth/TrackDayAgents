@@ -19,7 +19,7 @@ Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab5_Izabela Gańko.pdf`]
   usuwane. Pytania spoza roli – odmowa ze wskazaniem właściwego agenta.
 - **Obserwowane / Powiadomienia** (`/obserwowane`): lista obserwowanych terminów i grup z progiem; powiadomienie w aplikacji,
   gdy zostaje mniej miejsc niż próg, termin się wyprzeda albo miejsce się zwolni. Sprawdzanie uruchamia użytkownik.
-- **Testy:** `pytest` – 428 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
+- **Testy:** `pytest` – 436 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
   ([`docs/lab5/`](docs/lab5/)); regresja Agenta 1: 11/11.
 
 ```powershell
@@ -245,7 +245,7 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
 - **Do weryfikacji:** terminy zgłoszone przyciskiem „Zgłoś błędny termin”. Każdy można zaakceptować (zdjęcie
   znacznika), poprawić w formularzu albo usunąć (i przywrócić). Kolejne wyszukiwania nie nadpisują poprawek
   i nie dodają ponownie usuniętych terminów. Zakładka jest na razie dostępna dla wszystkich.
-- **Mapa:** tory z wynikami (`st.map`).
+- **Mapa:** wszystkie znane tory; zielona kropka = są nadchodzące terminy z wolnymi miejscami (daty w dymku).
 - **Tory:** lista znanych torów edytowana w tabeli, sortowana kliknięciem nagłówka kolumny (nowy tor – formularz
   „Dodaj tor” nad tabelą; usuwanie – kolumna „Usuń” i „Usuń zaznaczone”, można cofnąć): nazwa, kraj, **link do toru w Mapach Google** (pełny adres z
   paska przeglądarki albo krótki `maps.app.goo.gl/…` z „Udostępnij” – współrzędne są z niego odczytywane przy
@@ -361,7 +361,7 @@ trackday/
   agents/prompts.py         # instrukcje systemowe agentów
   tools/seats.py            # odczyt liczby miejsc, próg, tempo ubywania, powiadomienia
   tools/weather.py          # Open-Meteo, analiza godzinowa, schnięcie toru, statystyka
-  ui_common.py, ui_events.py (filtry), ui_weather.py, ui_seats.py  # wspólne elementy UI, wykresy
+  ui_common.py, ui_events.py (filtry), ui_map.py, ui_weather.py, ui_seats.py  # wspólne elementy UI, wykresy
   llm.py                    # komunikacja z modelem (Anthropic) + FakeLLM do testów
   models.py                 # schematy Pydantic (wyjście LLM, wydarzenie, raport)
   tools/fetch.py            # pobieranie źródeł (SSRF, robots.txt, limity)

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import calendar
 import hashlib
+import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -83,6 +84,27 @@ def all_groups(events: list[TrackDayEvent]) -> list[str]:
 
 def _seats(value: int | None, note: str | None) -> int | str:
     return value if value is not None else (note or "?")
+
+
+_NO_SEATS_RX = re.compile(r"wyprzedan|sold out|brak (?:wolnych|miejsc|w magazynie)|100\s*% booked", re.I)
+_FREE_SEATS_RX = re.compile(r"\d\s*%.*booked|mało|ostatni|few|duż|\bdostępn|\bwoln|w magazynie", re.I)
+
+
+def _is_free(seats: int | None, note: str | None) -> bool | None:
+    if seats is not None:
+        return seats > 0
+    if not note or _NO_SEATS_RX.search(note):
+        return False if note else None
+    return True if _FREE_SEATS_RX.search(note) else None
+
+
+def has_free_seats(e: TrackDayEvent, groups: set[str] | None = None) -> bool | None:
+    """Czy na termin są wolne miejsca: liczba albo opis ze strony („50% or more booked” = są jeszcze miejsca).
+    None = strona o tym nie mówi. ``groups`` - licz tylko wybory z tych grup."""
+    if not e.variants:
+        return _is_free(e.seats_left, e.availability_note)
+    states = [_is_free(v.seats_left, v.availability_note) for v in e.variants if not groups or v.group in groups]
+    return True if True in states else None if None in states or not states else False
 
 
 def choice_rows(e: TrackDayEvent, groups: set[str] | None = None, only_available: bool = False) -> list[dict]:

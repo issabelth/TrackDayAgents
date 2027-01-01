@@ -7,7 +7,6 @@ przez Poszukiwacza Terminów.
 
 from __future__ import annotations
 
-import math
 from datetime import date
 
 import pandas as pd
@@ -21,7 +20,9 @@ from trackday.models import EventRoute, NavigationAnswer, NavigationReport, Navi
 from trackday.tools.dates import date_range
 from trackday.tools.geo import ATTRIBUTION, departure_time, format_duration
 from trackday.ui_common import agent_settings, event_details, get_repo, model_line, model_loading_notice, model_ready
+from trackday.ui_map import points_deck
 from trackday.ui_theme import theme_css
+
 settings = get_settings()
 repo = get_repo(str(settings.db_path))
 
@@ -67,31 +68,6 @@ def events_map(r: NavigationReport) -> tuple[pdk.Deck | None, list[str]]:
                     "dist": ", ".join(date_range(e.date_start, e.date_end, year=False) for e in days),
                     "status": f"terminów: {len(days)} · podaj miejsce startu, by policzyć dojazd"})
     return (points_deck(pts) if pts else None), missing
-
-
-def fit_view(lats: list[float], lons: list[float], width_px: int = 600, height_px: int = 380) -> pdk.ViewState:
-    """Środek i przybliżenie tak, by wszystkie punkty zmieściły się w mapie (z marginesem)."""
-    lat_span = max(max(lats) - min(lats), 0.05)
-    lon_span = max(max(lons) - min(lons), 0.05)
-    mid_lat = (max(lats) + min(lats)) / 2
-    # deck.gl (Web Mercator): 512 px na 360° długości przy zoom 0; szerokość geogr. rozciągnięta o 1/cos(lat)
-    z_lon = math.log2(width_px * 360 / (512 * lon_span))
-    z_lat = math.log2(height_px * 360 * math.cos(math.radians(mid_lat)) / (512 * lat_span))
-    zoom = max(2.5, min(min(z_lon, z_lat) - 0.4, 9))
-    return pdk.ViewState(latitude=mid_lat, longitude=(max(lons) + min(lons)) / 2, zoom=zoom)
-
-
-def points_deck(pts: list[dict]) -> pdk.Deck:
-    df = pd.DataFrame(pts)
-    view = fit_view(df["lat"].tolist(), df["lon"].tolist())
-    layer = pdk.Layer("ScatterplotLayer", df, id="tory", get_position=["lon", "lat"], get_fill_color="color",
-                      get_radius="radius", radius_min_pixels=5, radius_max_pixels=14, stroked=True,
-                      get_line_color=[255, 255, 255], line_width_min_pixels=1, pickable=True)
-    # podkład jak w st.map: jasny lub ciemny zgodnie z motywem aplikacji
-    style = "dark" if st.context.theme.type == "dark" else "light"
-    return pdk.Deck(layers=[layer], initial_view_state=view, map_provider="carto", map_style=style,
-                    tooltip={"html": "<b>{name}</b><br/>{dist}<br/>{status}",
-                             "style": {"fontSize": "13px", "padding": "6px 8px"}})
 
 
 DETAILS = ":material/info: Szczegóły"

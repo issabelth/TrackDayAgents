@@ -1,6 +1,7 @@
 """Każda zakładka menu otwiera się bez wyjątku (na pustej, tymczasowej bazie z danymi wzorcowymi)."""
 
-from datetime import date
+import json
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from trackday.models import EventVariant, SeatAlert, WatchItem
 from trackday.storage.db import EventRepository
 from trackday.tools.normalize import alphabetical
 from trackday.ui_seats import unwatch_many
+from trackday.views import has_free_seats
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ["poszukiwacz", "nawigator", "meteorolog", "terminy", "mapa", "zrodla", "tory", "raport", "o_agencie", "model",
@@ -176,3 +178,34 @@ def test_undo_track_delete_restores_order(app):
 def test_alphabetical_order_is_polish():
     assert sorted(["Tor Poznań", "Tor Łódź", "Żywiec", "Zator", "tor Lublin", "Ćmielów", "Czechy"], key=alphabetical) == [
         "Czechy", "Ćmielów", "tor Lublin", "Tor Łódź", "Tor Poznań", "Zator", "Żywiec"]
+
+
+@pytest.mark.parametrize("seats, note, expected", [
+    (5, None, True), (0, "wyprzedane", False), (None, "80% or more booked", True), (None, "duża ilość", True),
+    (None, "tymczasowo niedostępny", None), (None, "Brak w magazynie", False), (None, None, None)])
+def test_has_free_seats(seats, note, expected):
+    e = golden_as_events()[0].model_copy(update={"seats_left": seats, "availability_note": note, "variants": []})
+    assert has_free_seats(e) is expected
+    sold_out = EventVariant(group="A", seats_left=0)
+    variant = EventVariant(group="B", seats_left=seats, availability_note=note)
+    assert has_free_seats(e.model_copy(update={"variants": [sold_out, variant]})) is expected
+    assert has_free_seats(e.model_copy(update={"variants": [sold_out, variant]}), {"A"}) is False
+
+
+def test_map_shows_all_tracks_and_marks_free_ones(app):
+    repo = ui_common.get_repo(str(get_settings().db_path))
+    tracks = repo.list_tracks()
+    base = next(e for e in repo.list_events() if not e.variants)
+    repo.clear()
+    today = date.today()
+    for i, (day, seats) in enumerate([(today, 4), (today, 0), (today - timedelta(days=9), 7)]):
+        t = tracks[i]
+        repo.upsert_events([base.model_copy(update={
+            "id": f"m{i}", "track": t.name, "lat": t.lat, "lon": t.lon, "date_start": day, "date_end": None,
+            "seats_left": seats, "availability_note": None})])
+    app.switch_page("app_pages/mapa.py").run()
+    app.date_input(key="f_range").set_value((today - timedelta(days=30), today + timedelta(days=30))).run()
+    assert not app.exception
+    data = json.loads(app.get("deck_gl_json_chart")[0].proto.json)["layers"][0]["data"]
+    assert len(data) == len(tracks)
+    assert [p["name"].split(" (")[0] for p in data if p["free"]] == [tracks[0].name]  # wyprzedany i miniony - nie
