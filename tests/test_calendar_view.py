@@ -45,7 +45,7 @@ def test_multi_day_event_spans_every_day_in_calendar():
     cal = by_date(days)
     assert [d.track for d in cal[date(2027, 5, 1)]] == ["Brno", "Tor Poznań"]  # kilkudniowe najpierw
     assert date(2027, 5, 3) not in cal
-    assert chip_label(brno, "blue") == ":blue[●] 09:00 Brno · 3 dni"
+    assert chip_label(brno, "blue") == ":blue[●] 09:00 Brno · dzień 1/3"
     assert chip_label(brno, "blue", date(2027, 5, 2)) == ":blue[▬] Brno · dzień 3/3"
     assert overlaps(brno, date(2027, 5, 2), date(2027, 5, 8)) and not overlaps(brno, date(2027, 5, 3), date(2027, 5, 9))
 

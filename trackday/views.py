@@ -221,7 +221,7 @@ def chip_label(d: DayGroup, color: str, day: date | None = None) -> str:
     if len(d.events) > 1:
         label += f" ({len(d.events)})"
     if d.n_days > 1:
-        label += f" · {d.n_days} dni"
+        label += f" · dzień 1/{d.n_days}"
     return label
 
 

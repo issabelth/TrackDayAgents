@@ -14,6 +14,7 @@
 - **Menu po lewej:** Agenci, Terminy, Mapa, Źródła, Tory, Agent, Obserwowane / Powiadomienia; „Agenci” i „Agent” są rozwijane.
 - **Filtry terminów** są nad kalendarzem i działają też na mapie.
 - **Jeden wybór modelu** (Agent → Model) dla wszystkich agentów; można go zmienić dla każdego osobno.
+- **Pastelowa kolorystyka:** każdy rodzaj elementu ma swój kolor (menu lawendowe, filtry błękitne, formularze miętowe, odpowiedzi agentów żółte), a termin w kalendarzu ma kolor toru. Paleta jest w jednym pliku (`.streamlit/config.toml`).
 - **Pytanie albo formularz:** Nawigator i Meteorolog mają przełącznik i pokazują tylko wybrany sposób.
 - **Wczytywanie modelu w tle:** strona działa od razu, a przyciski włączają się, gdy model jest gotowy.
 
