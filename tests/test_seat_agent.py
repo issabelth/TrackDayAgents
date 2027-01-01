@@ -198,3 +198,32 @@ def test_number_of_lost_seats_is_not_accepted_as_free_seats(repo):
     rep, _, _ = ask(repo, "Ile miejsc na Torze Poznań 12 czerwca?", pages=Pages(list="<p>12.06.2027 Tor Poznań, zostało 9 miejsc</p>"),
                     summary="Na Torze Poznań pozostaje 5 wolnych miejsc. Przez tydzień ubyło 5 miejsc.")
     assert "pozostaje 5" not in rep.answer.summary and "ubyło 5 miejsc" in rep.answer.summary
+
+
+@pytest.mark.parametrize("name", ["jcgroup", "JC Group", "jc-group", "JCGroup", "jcgrup"])
+def test_organizer_filter_ignores_spaces_and_typos(repo, name):
+    """Zgłoszony błąd: „z crmoto” pokazywało terminy wszystkich organizatorów."""
+    rep, _, _ = ask(repo, f"Ile jest wolnych miejsc w {name}?", query(organizer="JC Group"))
+    assert rep.organizer == "JC Group" and {i.organizer for i in rep.items} == {"JC Group"}
+
+
+def test_joined_organizer_name_works_even_when_model_misses_it(repo):
+    rep, _, _ = ask(repo, "Ile jest wolnych miejsc w jcgroup?", query())
+    assert {i.organizer for i in rep.items} == {"JC Group"}
+
+
+def test_unknown_organizer_does_not_show_other_organizers(repo):
+    rep, _, pages = ask(repo, "Ile miejsc na Torze Poznań z MotoFun?", query(track="Tor Poznań", organizer="MotoFun"))
+    assert "MotoFun" in rep.message and not rep.items and not pages.calls
+
+
+def test_free_seats_are_not_claimed_when_page_gives_no_number(repo):
+    repo.record_seats("july", None)
+    rep, _, _ = ask(repo, "Ile miejsc na Torze Poznań 3 lipca?", summary="Na Torze Poznań 03.07 są wolne miejsca.")
+    assert "są wolne miejsca" not in rep.answer.summary
+
+
+def test_page_description_is_in_the_answer_when_there_is_no_number(repo):
+    pages = Pages(list="<p>12.06.2027 Tor Poznań, 50% or more booked</p>", july="<p>03.07.2027 Tor Poznań, 50% or more booked</p>")
+    rep, _, _ = ask(repo, "Ile miejsc na Torze Poznań?", pages=pages)
+    assert "12.06 Tor Poznań „50% or more booked”; 03.07 Tor Poznań" in rep.answer.summary

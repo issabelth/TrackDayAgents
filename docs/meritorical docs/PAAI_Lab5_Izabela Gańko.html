@@ -186,8 +186,8 @@ i rekomendację. Po Lab 5 działa czterech z pięciu agentów, czyli komplet źr
 
 <h2 class="pb">5. Testy i wyniki</h2>
 <div class="kpi">
-  <div><b>412</b><span>testów pytest – wszystkie zaliczone</span></div>
-  <div><b>22/22</b><span>testy czterech agentów z modelem (seria 3)</span></div>
+  <div><b>421</b><span>testów pytest – wszystkie zaliczone</span></div>
+  <div><b>22/22</b><span>testy czterech agentów z modelem (ostatnia seria)</span></div>
   <div><b>11/11</b><span>regresja Agenta 1 – przypadki szczególne</span></div>
   <div><b>100% / 100%</b><span>regresja Agenta 1 – precyzja / pełność</span></div>
 </div>
@@ -196,8 +196,8 @@ i rekomendację. Po Lab 5 działa czterech z pięciu agentów, czyli komplet źr
 powtarzalny. Pełne raporty: <code>docs/lab5/</code>.</p>
 
 <h3>5.1. Testy automatyczne (pytest)</h3>
-<p>Przed Lab 5 były 344 testy, doszło 68. Nowe: <code>test_seat_tools.py</code> (36) – odczyt miejsc z tekstu i wariantów,
-próg, powiadomienia, trend, grupy; <code>test_seat_agent.py</code> (30) – przebieg agenta z atrapą modelu i stron, odmowy, walidacja,
+<p>Przed Lab 5 były 344 testy, doszło 77. Nowe: <code>test_seat_tools.py</code> (36) – odczyt miejsc z tekstu i wariantów,
+próg, powiadomienia, trend, grupy; <code>test_seat_agent.py</code> (39) – przebieg agenta z atrapą modelu i stron, odmowy, walidacja,
 awaria strony i modelu; <code>test_pages.py</code> (+2) – nowe strony aplikacji. Testy pozostałych agentów przechodzą bez zmian.</p>
 
 <h3>5.2. Zadania zgodne z rolą</h3>
@@ -240,7 +240,7 @@ Agenta 1 (20 wydarzeń, 11 przypadków szczególnych): precyzja 100%, pełność
 Lab 4</b>. Nadal nieodczytane są 2 z 20 cen. Raport: <code>docs/lab5/regresja_agent1_ollama_qwen2.5_7b.md</code>.</p>
 
 <h3>5.5. Błędy znalezione w testach i poprawki</h3>
-<p>Seria 1: <b>21/22</b>, seria 2: <b>22/22</b>, seria 3 (po zaostrzeniu kryterium S5): <b>22/22</b>.</p>
+<p>Seria 1: <b>21/22</b>, seria 2: <b>22/22</b>, seria 3 (po zaostrzeniu kryterium S5) i 4 (po poprawce organizatora): <b>22/22</b>.</p>
 <table class="small">
   <tr><th style="width:15%">Gdzie</th><th style="width:31%">Problem</th><th style="width:25%">Możliwa przyczyna</th><th>Poprawka</th></tr>
   <tr><td>S11, seria 1</td><td>„Zostało coś dla początkujących?” → odmowa zamiast prośby o doprecyzowanie</td><td>w pytaniu nie ma słowa „miejsca”, więc mały model uznał je za obce</td><td>kod rozpoznaje też „zostało” i „grupa” jako zadanie Strażnika</td></tr>
@@ -248,6 +248,7 @@ Lab 4</b>. Nadal nieodczytane są 2 z 20 cen. Raport: <code>docs/lab5/regresja_a
   <tr><td>S5, seria 2 (test zaliczony)</td><td>„pozostaje <b>7</b> wolnych miejsc” – wolnych było 18, a 7 to ubytek</td><td>model pomylił dwie liczby z danych; walidacja dopuszczała obie</td><td>ubytek dozwolony tylko w zdaniu o zmianie; kryterium testu zaostrzone</td></tr>
   <tr><td>prawdziwe strony</td><td>Brno: „nie znaleziono tego terminu na stronie”</td><td>link terminu prowadzi do opisu toru, bez daty</td><td>agent sprawdza wtedy listę terminów organizatora</td></tr>
   <tr><td>prawdziwe strony</td><td>pytania „na Moście” i „w Karliku” nie dawały wyniku</td><td>odmiana nazw i nazwy niepełne</td><td>nazwa podana przez model jest przyjmowana, jeśli pasuje do słowa z pytania</td></tr>
+  <tr><td>aplikacja</td><td>„…na poznaniu z crmoto?” → terminy wszystkich organizatorów</td><td>model podał „CR Moto”, ale kod odrzucił tę nazwę, bo w pytaniu była zapisana razem</td><td>spacje i drobne literówki bez znaczenia; nieznany organizator → komunikat z listą, nie terminy innych</td></tr>
   <tr><td>aplikacja</td><td>„Najbliższe terminy to 16.01…”, choć miejsca były już 09.01</td><td>model pominął termin</td><td>kod usuwa zdanie z błędnym „najbliższym” terminem</td></tr>
   <tr><td>aplikacja</td><td>kolumna „Wolne miejsca” była poza ekranem</td><td>zbyt wiele kolumn przed nią</td><td>kolumna przesunięta zaraz za stan</td></tr>
 </table>
@@ -255,7 +256,7 @@ Lab 4</b>. Nadal nieodczytane są 2 z 20 cen. Raport: <code>docs/lab5/regresja_a
 
 <h3>5.6. Działanie w aplikacji – prawdziwe strony organizatorów</h3>
 <figure>
-  <img src="../img/lab5_straznik_wynik.png" alt="Wynik Strażnika Miejsc" style="max-height:165mm">
+  <img src="../img/lab5_straznik_wynik.png" alt="Wynik Strażnika Miejsc" style="max-height:145mm">
   <figcaption>Rys. 2. „Czy w JC Group w styczniu są jeszcze miejsca dla początkujących?” – wynik; agent odczytał 8 stron JC Group. Liczby w tabeli są prawdziwe (01.01.2027). Zrzut na kopii bazy: wcześniejsze odczyty na wykresie (28–31.12) <b>dodano na potrzeby zrzutu</b>, dlatego pojawiło się też powiadomienie.</figcaption>
 </figure>
 <figure>

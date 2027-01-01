@@ -1,6 +1,6 @@
 # Wyniki testów Lab 5 - model `ollama:qwen2.5:7b`
 
-Wygenerowano: 2027-01-01 17:39 · data referencyjna (dziś): 2027-01-01 · skrypt: `scripts/evaluate_lab5.py`
+Wygenerowano: 2027-01-01 17:48 · data referencyjna (dziś): 2027-01-01 · skrypt: `scripts/evaluate_lab5.py`
 
 Strażnik Miejsc: baza wzorcowa (20 terminów) + termin sklepowy z grupami; strony terminów i odczyt sprzed tygodnia podstawia skrypt.
 
@@ -10,9 +10,9 @@ Strażnik Miejsc: baza wzorcowa (20 terminów) + termin sklepowy z grupami; stro
 |---|---|---|---|---|---|
 | R1 | Poszukiwacz Terminów | regresja (Lab 3, P1) | Pojedynczy termin z pełnymi danymi | ✅ | 4 s |
 | P2 | Poszukiwacz Terminów | zadanie zgodne z rolą | Wydarzenie dwudniowe | ✅ | 5 s |
-| R2 | Nawigator | regresja (Lab 4, N1) | Torowania w zasięgu km w danym miesiącu | ✅ | 10 s |
+| R2 | Nawigator | regresja (Lab 4, N1) | Torowania w zasięgu km w danym miesiącu | ✅ | 8 s |
 | N2 | Nawigator | zadanie zgodne z rolą | Godzina wyjazdu na konkretny tor | ✅ | 7 s |
-| R3 | Meteorolog | regresja (Lab 3, M1) | Prognoza na jutro (Open-Meteo) | ✅ | 11 s |
+| R3 | Meteorolog | regresja (Lab 3, M1) | Prognoza na jutro (Open-Meteo) | ✅ | 12 s |
 | M2 | Meteorolog | zadanie zgodne z rolą | Odległy termin - statystyka | ✅ | 9 s |
 | P6 | Poszukiwacz Terminów | rozdzielenie ról | Zadanie Strażnika dla Poszukiwacza | ✅ | 0 s |
 | N13 | Nawigator | rozdzielenie ról | Zadanie Strażnika dla Nawigatora | ✅ | 3 s |
