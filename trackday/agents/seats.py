@@ -58,6 +58,7 @@ MAX_QUESTION_CHARS = 2000
 PARSE_MAX_TOKENS = 500
 ANSWER_MAX_TOKENS = 600
 MAX_PAGES = 12            # ile stron agent pobiera w jednym sprawdzeniu (uprzejmość wobec serwerów)
+MAX_WATCHED_PAGES = 40    # obserwowanych nie można pominąć tylko dlatego, że są dalej w kalendarzu
 MAX_ITEMS_FOR_LLM = 20
 MAX_LOW_IN_LEAD = 6       # wybory z małą liczbą miejsc wymienione w odpowiedzi; pozostałe są w tabeli
 
@@ -427,11 +428,12 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
         pages: dict[str, FetchResult | FetchError] = {}
         fresh: dict[str, SeatReading] = {}
         skipped = 0
+        limit = MAX_WATCHED_PAGES if report.watched_only else MAX_PAGES
         failed: list[str] = []
 
         def load(key: str, get: PageFetcher, e: TrackDayEvent) -> FetchResult | FetchError | None:
             if key not in pages:
-                if len(pages) >= MAX_PAGES:
+                if len(pages) >= limit:
                     return None
                 if pages and self.live:
                     time.sleep(self.settings.crawl_delay_s)
@@ -478,7 +480,7 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
             report.warnings.append("Nie sprawdzono na stronie (pokazano dane z bazy): " + "; ".join(failed[:5])
                                    + (f" i {len(failed) - 5} innych" if len(failed) > 5 else "") + ".")
         if skipped:
-            report.warnings.append(f"Agent pobiera najwyżej {MAX_PAGES} stron naraz - dla {skipped} terminów pokazano "
+            report.warnings.append(f"Agent pobiera najwyżej {limit} stron naraz - dla {skipped} terminów pokazano "
                                    f"dane z bazy. Zawęź pytanie, by sprawdzić je na bieżąco.")
         self._step(report, "check_page", f"Pobrano {report.pages_checked} z {len(pages)} stron; odczytano {len(fresh)} "
                                          f"z {len(events)} terminów.", ok=not failed and not skipped)
@@ -528,13 +530,20 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
             e = self.repository.get_event(event_id) if event_id in ids else None
             if e is None:
                 continue
-            seats = e.seats_left if not choice else next(
-                (v.seats_left for v in e.variants if choice_label(v) == choice), None)
+            seats, note = (e.seats_left, e.availability_note) if not choice else next(
+                ((v.seats_left, v.availability_note) for v in e.variants if choice_label(v) == choice), (None, None))
+            if seats is None:  # np. CR Moto: zamiast liczby „50% or more booked”
+                if note is None:
+                    continue
+                if note != w.last_note and (w.last_note or w.last_seats is not None):
+                    report.alerts.append(self.repository.add_alert(SeatAlert(
+                        event_id=event_id, choice=choice, kind="opis", threshold=w.threshold, note=note)))
+                self.repository.set_watch_seats(event_id, choice, None, note)
+                continue
             if kind := alert_kind(w.last_seats, seats, w.threshold):
                 report.alerts.append(self.repository.add_alert(SeatAlert(
                     event_id=event_id, choice=choice, kind=kind, seats_left=seats, threshold=w.threshold)))
-            if seats is not None:
-                self.repository.set_watch_seats(event_id, choice, seats)
+            self.repository.set_watch_seats(event_id, choice, seats, note)
         if self._watched:
             self._step(report, "alerts", f"Nowe powiadomienia: {len(report.alerts)}.")
 

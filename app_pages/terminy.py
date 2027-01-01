@@ -12,6 +12,7 @@ from trackday.models import ScoutReport
 from trackday.tools.dates import date_range
 from trackday.ui_common import event_details, get_repo
 from trackday.ui_events import filters_panel
+from trackday.ui_theme import theme_css
 from trackday.views import (MONTHS, WEEKDAYS, DayGroup, by_date, chip_label, day_key, month_weeks, overlaps,
                             period_title, shift_month, track_colors, week_of)
 
@@ -51,6 +52,7 @@ elif not events:
 else:
     colors = track_colors(days)
     on_date = by_date(days)
+    watched_ids = {w.event_id for w in repo.list_watched()}
 
     def choices_table(d: DayGroup, compact: bool) -> None:
         cols = (["Godzina", "Grupa", "Wolne miejsca", "Cena"] if compact else
@@ -71,6 +73,7 @@ else:
     # po zamknięciu okna strona się odświeża - w kalendarzu od razu widać zgłoszone terminy
     @st.dialog("Szczegóły terminu", width="large", on_dismiss="rerun")
     def day_dialog(d: DayGroup) -> None:
+        st.html(theme_css())  # odświeżenie samego okna gubi style strony (wspólne miejsce na same style)
         st.markdown(f"### :{colors[d.track]}[●] {d.track}")
         st.caption(f"{d.date_label()} · {', '.join(d.organizers)}")
         choices_table(d, compact=False)
@@ -171,7 +174,8 @@ else:
                         st.markdown(num)
                         for d in on_date.get(day, []):
                             card_key = f"cal_{day_key(d)}_{day:%Y%m%d}_track-{colors[d.track]}"
-                            card = st.popover(chip_label(d, colors[d.track], day), type="tertiary",
+                            card = st.popover(chip_label(d, colors[d.track], day,
+                                                         any(e.id in watched_ids for e in d.events)), type="tertiary",
                                               width="stretch", key=card_key, on_change="rerun")
                             if card.open:  # treść karty liczona tylko po rozwinięciu
                                 with card:
@@ -193,7 +197,8 @@ else:
             visible = {d.track for d in days if overlaps(d, first, last)}
             if visible:
                 st.caption("Kliknij termin w kalendarzu, aby go rozwinąć. Kolor oznacza tor: "
-                           + " · ".join(f":{c}[●] {t}" for t, c in colors.items() if t in visible))
+                           + " · ".join(f":{c}[●] {t}" for t, c in colors.items() if t in visible)
+                           + (" · :violet[:material/visibility:] obserwowany" if watched_ids else ""))
 
         wanted = st.session_state.pop("cal_dialog", None)
         if wanted:

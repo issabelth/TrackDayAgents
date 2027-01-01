@@ -210,10 +210,12 @@ def by_date(days: list[DayGroup]) -> dict[date, list[DayGroup]]:
     return out
 
 
-def chip_label(d: DayGroup, color: str, day: date | None = None) -> str:
+def chip_label(d: DayGroup, color: str, day: date | None = None, watched: bool = False) -> str:
     """Krótki opis wpisu w komórce kalendarza `day`: godzina + tor (+ liczba wydarzeń, dzień k/n)."""
     day = day or d.day
     flag = ":orange[:material/flag:] " if d.reported else ""
+    if watched:
+        flag += ":violet[:material/visibility:] "
     if day != d.day:  # kolejny dzień wydarzenia kilkudniowego
         return f"{flag}:{color}[▬] {d.track} · dzień {(day - d.day).days + 1}/{d.n_days}"
     times = sorted(e.start_time for e in d.events if e.start_time)

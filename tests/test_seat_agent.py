@@ -227,3 +227,15 @@ def test_page_description_is_in_the_answer_when_there_is_no_number(repo):
     pages = Pages(list="<p>12.06.2027 Tor Poznań, 50% or more booked</p>", july="<p>03.07.2027 Tor Poznań, 50% or more booked</p>")
     rep, _, _ = ask(repo, "Ile miejsc na Torze Poznań?", pages=pages)
     assert "12.06 Tor Poznań „50% or more booked”; 03.07 Tor Poznań" in rep.answer.summary
+
+
+def test_watched_event_without_number_alerts_on_new_description(repo):
+    """CR Moto: zamiast liczby miejsc jest opis - powiadomienie o zmianie opisu, a potem o wyprzedaniu."""
+    repo.watch(WatchItem(event_id="july", last_note="50% or more booked"))
+    alerts = []
+    for text in ("50% or more booked", "80% or more booked", "80% or more booked", "SOLD OUT", "50% or more booked"):
+        rep, _, _ = ask(repo, pages=Pages(july=f"<p>03.07.2027 Tor Poznań, {text}</p>"), watched_only=True, comment=False)
+        alerts.append([(a.kind, a.seats_left, a.note) for a in rep.alerts])
+    assert alerts == [[], [("opis", None, "80% or more booked")], [], [("wyprzedane", 0, None)],
+                      [("opis", None, "50% or more booked")]]
+    assert repo.list_alerts()[0].note == "50% or more booked" and repo.list_alerts()[0].seats_left is None

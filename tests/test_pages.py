@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 from trackday import ui_common
 from trackday.config import get_settings
 from trackday.evaluation import golden_as_events
-from trackday.models import SeatAlert, WatchItem
+from trackday.models import EventVariant, SeatAlert, WatchItem
 from trackday.storage.db import EventRepository
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,3 +90,25 @@ def test_watched_page_shows_alerts_and_menu_counter(app):
     assert not app.exception, app.exception
     assert any("zostało tylko: 2 wolne miejsca" in m.value for m in app.markdown)
     assert len(app.dataframe) == 1
+
+
+def test_watch_event_from_details_and_from_watched_page(app):
+    repo = ui_common.get_repo(str(get_settings().db_path))
+    app.session_state["cal_view"] = "list"
+    app.switch_page("app_pages/terminy.py").run()
+    eid = app.selectbox(key="list_event").value
+    app.number_input(key=f"watch_{eid}_limit").set_value(5)
+    app.button(key=f"watch_{eid}_save").click().run()
+    assert not app.exception, app.exception
+    assert [(w.event_id, w.choice, w.threshold) for w in repo.list_watched()] == [(eid, "", 5)]
+    app.button(key=f"watch_{eid}_stop").click().run()
+    assert not repo.list_watched()
+
+    e = next(e for e in repo.list_events() if e.id != eid)
+    repo.record_seats(e.id, 9, [EventVariant(group="A", seats_left=4), EventVariant(group="B", seats_left=5)])
+    app.switch_page("app_pages/obserwowane.py").run()
+    app.selectbox(key="watch_event").set_value(e.id).run()
+    app.multiselect(key=f"add_{e.id}_what").set_value(["B"])
+    app.button(key=f"add_{e.id}_save").click().run()
+    assert not app.exception, app.exception
+    assert [(w.choice, w.last_seats) for w in repo.list_watched()] == [("B", 5)] and len(app.dataframe) == 1

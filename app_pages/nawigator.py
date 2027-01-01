@@ -21,6 +21,7 @@ from trackday.models import EventRoute, NavigationAnswer, NavigationReport, Navi
 from trackday.tools.dates import date_range
 from trackday.tools.geo import ATTRIBUTION, departure_time, format_duration
 from trackday.ui_common import agent_settings, event_details, get_repo, model_line, model_loading_notice, model_ready
+from trackday.ui_theme import theme_css
 settings = get_settings()
 repo = get_repo(str(settings.db_path))
 
@@ -106,6 +107,7 @@ def open_event() -> None:
 
 @st.dialog("Szczegóły terminu", width="large")
 def event_dialog(ev: EventRoute, r: NavigationReport) -> None:
+    st.html(theme_css())  # odświeżenie samego okna gubi style strony (wspólne miejsce na same style)
     when = date_range(ev.date_start, ev.date_end)
     st.markdown(f"### {ev.track}")
     st.caption(f"{when} · {ev.organizer}")
