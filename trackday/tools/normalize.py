@@ -121,6 +121,7 @@ def same_stored_event(old: TrackDayEvent, new: TrackDayEvent) -> bool:
 
 
 # Uwagi, po których stara wartość z bazy jest błędna i nie wolno jej przywracać przy aktualizacji terminu
+ISSUE_UNKNOWN_TRACK = "tor spoza listy znanych torów"
 ISSUE_ONE_DAY = "według strony termin jednodniowy"
 ISSUE_NOISE_PRICE = "model podał limit hałasu (dB) jako cenę - pominięto"
 ISSUE_FOREIGN_PRICE = "ceny podanej przez model nie ma przy tym terminie na stronie - pominięto"

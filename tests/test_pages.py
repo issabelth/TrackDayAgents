@@ -7,12 +7,13 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from trackday import ui_common
+from trackday.config import get_settings
 from trackday.evaluation import golden_as_events
 from trackday.storage.db import EventRepository
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ["poszukiwacz", "nawigator", "meteorolog", "terminy", "mapa", "zrodla", "tory", "raport", "o_agencie", "model",
-         "obserwowane"]
+         "obserwowane", "weryfikacja"]
 
 
 @pytest.fixture
@@ -52,3 +53,28 @@ def test_model_choice_reaches_agent_pages(app):
     app.date_input(key="cfg_ref_date").set_value(date(2027, 6, 1)).run()
     app.switch_page("app_pages/nawigator.py").run()
     assert any("01.06.2027" in c.value for c in app.caption)
+
+
+def test_verification_page_accepts_corrects_and_deletes(app):
+    repo = ui_common.get_repo(str(get_settings().db_path))
+    a, b, c = [e for e in repo.list_events() if not e.variants][:3]
+    for e in (a, b, c):
+        repo.set_reported(e.id, True)
+    app.switch_page("app_pages/weryfikacja.py").run()
+    app.button(key=f"accept_{a.id}").click().run()
+    assert repo.get_event(a.id).reported_at is None
+    app.button(key=f"delete_{b.id}").click().run()
+    assert repo.get_event(b.id) is None
+    app.button(key=f"restore_{b.id}").click().run()
+    assert repo.get_event(b.id)
+
+    app.date_input(key=f"fix_end_{c.id}").set_value(date(2021, 1, 1))
+    app.button(key=f"fix_save_{c.id}").click().run()
+    assert app.error and repo.get_event(c.id).reported_at  # błędne dane nie są zapisywane
+    app.date_input(key=f"fix_end_{c.id}").set_value(None)
+    app.text_input(key=f"fix_name_{c.id}").set_value("Poprawiona nazwa")
+    app.button(key=f"fix_save_{c.id}").click().run()
+    assert not app.exception, app.exception
+    new = repo.get_event(c.id)
+    assert new.name == "Poprawiona nazwa" and new.reported_at is None
+    assert (new.price, new.price_pln, new.seats_left, new.groups) == (c.price, c.price_pln, c.seats_left, c.groups)

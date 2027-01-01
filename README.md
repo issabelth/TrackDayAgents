@@ -203,7 +203,7 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
 
 ## 4. Aplikacja Streamlit
 
-- **Menu po lewej:** Agenci (Poszukiwacz Terminów, Nawigator, Meteorolog), Terminy, Mapa, Źródła, Tory,
+- **Menu po lewej:** Agenci (Poszukiwacz Terminów, Nawigator, Meteorolog), Terminy, Do weryfikacji, Mapa, Źródła, Tory,
   Agent (Raport agenta, O agencie, Model), Obserwowane / Powiadomienia. Model, klucz API i data referencyjna są
   w **Agent → Model** (wspólne dla agentów, z możliwością wyboru innego modelu dla jednego z nich).
 - **Agenci → Poszukiwacz Terminów:** lista aktywnych źródeł, pole na jednorazowo wklejony tekst,
@@ -224,6 +224,9 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
   filtr **„Grupy / poziom”**
   pokazuje tylko wybory z zaznaczonych grup (razem z „Tylko z wolnymi miejscami” – tylko grupy z miejscami).
   Pod listą: karta szczegółów wydarzenia (`st.metric`) i eksport JSON.
+- **Do weryfikacji:** terminy zgłoszone przyciskiem „Zgłoś błędny termin”. Każdy można zaakceptować (zdjęcie
+  znacznika), poprawić w formularzu albo usunąć (i przywrócić). Kolejne wyszukiwania nie nadpisują poprawek
+  i nie dodają ponownie usuniętych terminów. Zakładka jest na razie dostępna dla wszystkich.
 - **Mapa:** tory z wynikami (`st.map`).
 - **Tory:** lista znanych torów edytowana w tabeli: nazwa, kraj, **link do toru w Mapach Google** (pełny adres z
   paska przeglądarki albo krótki `maps.app.goo.gl/…` z „Udostępnij” – współrzędne są z niego odczytywane przy

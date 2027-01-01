@@ -41,7 +41,8 @@ from trackday.tools.fetch import FetchError, fetch_source, fetch_url
 from trackday.tools.images import PreparedImage
 from trackday.tools.html_clean import extract_links, html_to_text, split_into_chunks
 from trackday.tools.normalize import (
-    ISSUE_FOREIGN_PRICE, ISSUE_NOISE_PRICE, ISSUE_ONE_DAY, build_tracks, deduplicate, default_track_defs, event_id, match_track)
+    ISSUE_FOREIGN_PRICE, ISSUE_NOISE_PRICE, ISSUE_ONE_DAY, ISSUE_UNKNOWN_TRACK, build_tracks, deduplicate,
+    default_track_defs, event_id, match_track)
 from trackday.tools.page_dates import PageDate, PageDates, is_sold_out, number_used_otherwise, price_in_block
 from trackday.tools.variants import extract_variants
 from trackday.tools.security import detect_injection, same_site, sanitize_text, wrap_untrusted
@@ -129,7 +130,9 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
             saved = self.repository.save_run(report)
             report.steps.append(AgentStep(
                 tool="sqlite", detail=f"Zapisano w bazie: {saved.added} nowych terminów, {saved.updated} "
-                                      f"zaktualizowanych (już zapisanych u tego samego organizatora)."))
+                                      f"zaktualizowanych (już zapisanych u tego samego organizatora)."
+                                      + (f" Pominięto usunięte przez użytkownika: {saved.skipped}."
+                                         if saved.skipped else "")))
         report.finished_at = datetime.now()
         return report
 
@@ -558,7 +561,7 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
             return None, "brak nazwy toru"
         track = match_track(ev.track, getattr(self, "_tracks", None))
         if track is None:
-            issues.append("tor spoza listy znanych torów")
+            issues.append(ISSUE_UNKNOWN_TRACK)
 
         block = ""  # fragment strony opisujący ten termin
         if dates is not None:
