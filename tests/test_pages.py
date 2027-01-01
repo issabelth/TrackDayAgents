@@ -138,3 +138,20 @@ def test_bulk_watch_filtered_track(app):
     assert app.button(key="watch_stop_many").disabled  # nic nie zaznaczono
     unwatch_many([mine], repo)
     assert {w.event_id for w in repo.list_watched()} == ids - {mine}
+
+
+def test_add_track_with_form(app):
+    repo = ui_common.get_repo(str(get_settings().db_path))
+    app.switch_page("app_pages/tory.py").run()
+    before = [t.name for t in repo.list_tracks()]
+    app.button(key="new_track_save").click().run()
+    assert app.error and [t.name for t in repo.list_tracks()] == before  # bez nazwy nic się nie zapisuje
+    app.text_input(key="new_track_name").set_value("Tor Testowy")
+    app.text_input(key="new_track_coords").set_value("52.1, 21.2")
+    app.text_input(key="new_track_aliases").set_value("testowy, tor test")
+    app.button(key="new_track_save").click().run()
+    assert not app.exception and not app.error
+    new = repo.list_tracks()[-1]
+    assert [t.name for t in repo.list_tracks()] == [*before, "Tor Testowy"]
+    assert (new.lat, new.lon, new.aliases) == (52.1, 21.2, ["testowy", "tor test"])
+    assert app.text_input(key="new_track_name").value == ""
