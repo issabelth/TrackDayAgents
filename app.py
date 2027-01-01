@@ -30,6 +30,7 @@ MENU = [
                 "statystycznie (odległe terminy i całe miesiące)."),
     ]),
     pg("terminy", "Terminy", "calendar_month", default=True),
+    pg("weryfikacja", "Do weryfikacji", "flag"),
     pg("mapa", "Mapa", "map"),
     pg("zrodla", "Źródła", "language"),
     pg("tory", "Tory", "sports_score"),

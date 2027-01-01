@@ -184,11 +184,12 @@ def report_button(e: TrackDayEvent) -> None:
         st.button("Zgłoś błędny termin", key=f"report_{e.id}", icon=":material/flag:",
                   on_click=repo.set_reported, args=(e.id, True),
                   help="Oznacza termin jako „do weryfikacji”. Termin zostaje na liście, a oznaczenie "
-                       "przetrwa kolejne wyszukiwania. Możesz je cofnąć.")
+                       "przetrwa kolejne wyszukiwania. Zgłoszone terminy są w zakładce „Do weryfikacji”.")
 
 
-def event_details(e: TrackDayEvent) -> None:
-    """Karta szczegółów terminu (cena, miejsca, zapisy, przejście do Meteorologa) - Poszukiwacz i Nawigator."""
+def event_details(e: TrackDayEvent, report: bool = True) -> None:
+    """Karta szczegółów terminu (cena, miejsca, zapisy, przejście do Meteorologa) - Poszukiwacz i Nawigator.
+    ``report=False`` - bez przycisku zgłoszenia (zakładka „Do weryfikacji” ma własne przyciski)."""
     st.markdown(f"**{e.name}**" + (f" · {e.start_time}" if e.start_time else "")
                 + (f" · {e.track_layout}" if e.track_layout else "") + f" · {e.organizer}")
     m1, m2, m3 = st.columns(3)
@@ -203,7 +204,8 @@ def event_details(e: TrackDayEvent) -> None:
         st.page_link("app_pages/meteorolog.py", label="Sprawdź pogodę (Meteorolog)",
                      icon=":material/partly_cloudy_day:", query_params={"termin": e.id},
                      help="Otwiera stronę Meteorologa z tym terminem i torem.")
-        report_button(e)
+        if report:
+            report_button(e)
     if e.first_seen and e.last_seen:
         st.caption(f"W bazie od {e.first_seen:%d.%m.%Y %H:%M} · ostatnio potwierdzony na stronie "
                    f"{e.last_seen:%d.%m.%Y %H:%M}")
