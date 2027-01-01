@@ -36,7 +36,9 @@ class StructuredLLM(Protocol):
     model: str
 
     def extract(self, system: str, user: str, schema: type[T],
-                images: list[PreparedImage] | None = None) -> LLMResult[T]: ...
+                images: list[PreparedImage] | None = None,
+                max_tokens: int | None = None) -> LLMResult[T]: ...
+    # max_tokens: limit długości odpowiedzi (krótkie zadania, np. interpretacja pytania)
 
 
 class AnthropicLLM:
@@ -52,7 +54,7 @@ class AnthropicLLM:
         self.client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
 
     def extract(self, system: str, user: str, schema: type[T],
-                images: list[PreparedImage] | None = None) -> LLMResult[T]:
+                images: list[PreparedImage] | None = None, max_tokens: int | None = None) -> LLMResult[T]:
         a = self._anthropic
         content: str | list[dict] = user
         if images:  # obrazy (base64) przed tekstem polecenia
@@ -62,7 +64,7 @@ class AnthropicLLM:
         try:
             response = self.client.messages.parse(
                 model=self.model,
-                max_tokens=16000,
+                max_tokens=max_tokens or 16000,
                 system=system,
                 messages=[{"role": "user", "content": content}],
                 output_format=schema,
@@ -98,12 +100,38 @@ class AnthropicLLM:
         )
 
 
+def limit_string_lengths(schema: dict | list, max_chars: int) -> dict | list:
+    """Dodaje maxLength do pól tekstowych schematu JSON (in place).
+
+    Małe modele lokalne potrafią przy wymuszonym JSON „zapętlić się” i powtarzać to samo zdanie w jednym polu,
+    aż do limitu tokenów. Ollama respektuje maxLength, więc pole zostaje ucięte, a JSON pozostaje poprawny.
+    """
+    if isinstance(schema, dict):
+        if schema.get("type") == "string" and not {"maxLength", "enum", "const", "format"} & schema.keys():
+            schema["maxLength"] = max_chars
+        for v in schema.values():
+            limit_string_lengths(v, max_chars)
+    elif isinstance(schema, list):
+        for v in schema:
+            limit_string_lengths(v, max_chars)
+    return schema
+
+
 def _ollama_base(url: str) -> str:
-    """OLLAMA_HOST bywa podany bez schematu albo jako 0.0.0.0 - normalizujemy do adresu klienta."""
+    """OLLAMA_HOST bywa podany bez schematu albo jako 0.0.0.0 - normalizujemy do adresu klienta.
+
+    'localhost' zamieniamy na 127.0.0.1: na Windows klient najpierw próbuje IPv6 (::1), na którym Ollama nie
+    nasłuchuje, i każde zapytanie czeka ok. 2 s - przy kilku modelach strona ładowała się kilkanaście sekund.
+    """
     url = url.strip().rstrip("/")
     if "://" not in url:
         url = "http://" + url
-    return url.replace("://0.0.0.0", "://localhost")
+    scheme, rest = url.split("://", 1)
+    host, sep, tail = rest.partition("/")
+    name, colon, port = host.rpartition(":") if host.count(":") == 1 else (host, "", "")
+    if name in ("0.0.0.0", "localhost"):
+        host = "127.0.0.1" + colon + port
+    return f"{scheme}://{host}{sep}{tail}"
 
 
 class OllamaLLM:
@@ -115,6 +143,7 @@ class OllamaLLM:
 
     # Mniejsze fragmenty niż dla Claude: okno kontekstu lokalnego modelu jest ograniczone (num_ctx).
     max_chunk_chars = 15_000
+    max_field_chars = 1000  # ochrona przed zapętleniem w jednym polu tekstowym
 
     def __init__(self, model: str, base_url: str = "http://localhost:11434", num_ctx: int = 16384,
                  timeout_s: int = 600):
@@ -124,7 +153,7 @@ class OllamaLLM:
         self.timeout_s = timeout_s
 
     def extract(self, system: str, user: str, schema: type[T],
-                images: list[PreparedImage] | None = None) -> LLMResult[T]:
+                images: list[PreparedImage] | None = None, max_tokens: int | None = None) -> LLMResult[T]:
         import requests
         from pydantic import ValidationError
 
@@ -135,8 +164,9 @@ class OllamaLLM:
             "model": self.model,
             "stream": False,
             "think": False,  # modele z „myśleniem” (np. gemma4) - bez niego szybciej i bez zakłóceń JSON
-            "format": schema.model_json_schema(),
-            "options": {"temperature": 0, "num_ctx": self.num_ctx},
+            "format": limit_string_lengths(schema.model_json_schema(), self.max_field_chars),
+            "options": {"temperature": 0, "num_ctx": self.num_ctx,
+                        **({"num_predict": max_tokens} if max_tokens else {})},
             "messages": [{"role": "system", "content": system}, user_msg],
         }
         try:
@@ -159,6 +189,46 @@ class OllamaLLM:
         return LLMResult(parsed=parsed, model=f"ollama:{self.model}",
                          input_tokens=data.get("prompt_eval_count", 0),
                          output_tokens=data.get("eval_count", 0))
+
+
+def _full_name(model: str) -> str:
+    return model if ":" in model else model + ":latest"
+
+
+def ollama_loaded(model: str, base_url: str = "http://localhost:11434", num_ctx: int | None = None) -> bool:
+    """Czy model jest już w pamięci Ollamy (i z oknem kontekstu nie mniejszym niż num_ctx).
+
+    Model wczytany z mniejszym num_ctx Ollama wczytałaby ponownie przy pierwszym zapytaniu agenta.
+    """
+    import requests
+
+    try:
+        running = requests.get(f"{_ollama_base(base_url)}/api/ps", timeout=2).json().get("models", [])
+    except (requests.RequestException, ValueError):
+        return False
+    for m in running:
+        if _full_name(m.get("name") or m.get("model") or "") == _full_name(model):
+            ctx = m.get("context_length")
+            return num_ctx is None or not ctx or ctx >= num_ctx
+    return False
+
+
+def ollama_warm_up(model: str, base_url: str = "http://localhost:11434", num_ctx: int = 16384,
+                   timeout_s: int = 600) -> None:
+    """Wczytuje model do pamięci (puste zapytanie) z tym samym num_ctx, którego używają agenci."""
+    import requests
+
+    try:
+        resp = requests.post(f"{_ollama_base(base_url)}/api/generate", timeout=timeout_s,
+                             json={"model": model, "prompt": "", "options": {"num_ctx": num_ctx}})
+    except requests.ConnectionError as e:
+        raise LLMError("Brak połączenia z Ollamą - uruchom aplikację Ollama.") from e
+    except requests.Timeout as e:
+        raise LLMError(f"Model nie wczytał się w {timeout_s} s.") from e
+    if resp.status_code == 404:
+        raise LLMError(f"Model {model} nie jest pobrany w Ollamie (ollama pull {model}).")
+    if resp.status_code >= 400:
+        raise LLMError(f"Błąd Ollamy ({resp.status_code}): {resp.text[:200]}")
 
 
 def list_ollama_models(base_url: str = "http://localhost:11434") -> list[str]:
@@ -220,7 +290,7 @@ class FakeLLM:
         self.images: list[list] = []
 
     def extract(self, system: str, user: str, schema: type[T],
-                images: list[PreparedImage] | None = None) -> LLMResult[T]:
+                images: list[PreparedImage] | None = None, max_tokens: int | None = None) -> LLMResult[T]:
         self.calls.append((system, user))
         self.images.append(list(images or []))
         out = self.responder(system, user)

@@ -123,3 +123,11 @@ def test_multi_day_event_matches_filters_by_any_of_its_days():
     assert [e.id for e in repo.list_events(weekdays=[5, 6])] == ["weekend"]
     assert [e.id for e in repo.list_events(date_from=date(2027, 5, 1))] == ["weekend"]
     assert [e.id for e in repo.list_events(date_to=date(2027, 4, 29))] == ["friday"]
+
+
+def test_get_event_by_id():
+    repo = make_repo()
+    ev = repo.list_events()[3]
+    got = repo.get_event(ev.id)
+    assert got is not None and got.id == ev.id and got.name == ev.name and got.first_seen is not None
+    assert repo.get_event("nie-ma-takiego") is None

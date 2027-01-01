@@ -1,9 +1,59 @@
 # TrackDay Agents 🏍️
 
 System multiagentowy do wyszukiwania i monitorowania torowań motocyklowych (PoC).
-**Etap: Laboratorium 2 – implementacja pierwszego agenta AI: Agent 1 „Poszukiwacz Terminów” (Event Scout).**
+**Etap: Laboratorium 4 – trzy niezależne agenty AI w jednej aplikacji: Agent 1 „Poszukiwacz Terminów” (Lab 2),
+Agent 2 „Nawigator” (Lab 4) i Agent 3 „Meteorolog” (Lab 3).**
 
 Autor: Izabela Gańko
+
+---
+
+## Laboratorium 4 – Nawigator (skrót)
+
+Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab4_Izabela Gańko.pdf`](docs/meritorical%20docs/PAAI_Lab4_Izabela%20Gańko.pdf)
+(źródło: [`PAAI_Lab4_Izabela Gańko.html`](docs/meritorical%20docs/PAAI_Lab4_Izabela%20Gańko.html)) (role trzech agentów,
+schemat architektury – stan po Lab 4 i docelowy, wyniki testów, ograniczenia).
+
+- **Nowa strona:** `app_pages/nawigator.py` (menu „Agenci”, adres `/dojazd`) – pytanie albo formularz (miejsce startu,
+  tor, godzina przyjazdu, limit km / godzin jazdy, zakres dat); wynik: odpowiedź, mapa, tabela torów i terminów w zasięgu.
+  Strony Poszukiwacza i Meteorologa bez zmian.
+- **Nawigator** (`trackday/agents/navigator.py`): odległość i dojazd z miejsca użytkownika na tory, godzina wyjazdu
+  i torowania w zasięgu dojazdu. Dwa wywołania modelu (interpretacja pytania → `NavigationQuery`, odpowiedź →
+  `NavigationAnswer`), a pomiędzy nimi kod (`trackday/tools/geo.py`): geokodowanie Nominatim (pamięć podręczna
+  w SQLite), km drogą i czas jazdy z OSRM (szacunek z linii prostej, gdy OSRM nie odpowiada), godzina wyjazdu,
+  terminy z bazy Poszukiwacza. Odpowiedź walidowana: km i godziny tylko z danych. Pytania spoza roli – odmowa.
+  Bez miejsca startu (np. „Jakie torowania w czerwcu?”) – lista terminów z bazy bez liczenia dojazdu. Na stronie:
+  pytanie albo formularz, osobny widok dla jednego toru, mapa z dymkami i okno „Szczegóły” terminu.
+- **Testy:** `pytest` – 194 testy; `scripts/evaluate_lab4.py` – 18 przypadków dla trzech agentów z prawdziwym modelem
+  (regresja zadań z Lab 3, rozdzielenie ról w obie strony, niejednoznaczne pytania, terminy bez miejsca startu; wynik
+  `qwen2.5:7b`: 12/16 → 13/16 → 16/16 → 16/16, po dodaniu N11–N12: 16/18 → 18/18, [`docs/lab4/`](docs/lab4/));
+  regresja Agenta 1 z Lab 2: 8/11, jak wcześniej.
+
+```powershell
+.venv\Scripts\python.exe scripts/evaluate_lab4.py --model ollama:qwen2.5:7b
+```
+
+## Laboratorium 3 – Meteorolog (skrót)
+
+Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab3_Izabela Gańko.pdf`](docs/meritorical%20docs/PAAI_Lab3_Izabela%20Gańko.pdf)
+(źródło: [`TrackDay_Agents_Lab3.html`](docs/meritorical%20docs/TrackDay_Agents_Lab3.html)). Rozdziały 1–8 poniżej opisują Agenta 1 z Lab 2.
+
+- **Wybór agenta:** `app.py` to nawigacja (`st.navigation`) z sekcją „Agenci” – strony
+  `app_pages/poszukiwacz.py` (Agent 1, bez zmian funkcjonalnych) i `app_pages/meteorolog.py` (Agent 3).
+  Agenci działają niezależnie; przycisk „Sprawdź pogodę” przy terminie tylko wypełnia formularz Meteorologa.
+- **Meteorolog** (`trackday/agents/weather.py`): ocenia pogodę i warunki do jazdy na torze godzina po godzinie –
+  kiedy pada, kiedy tor wyschnie, do której spakować się przed burzą. Dwa wywołania modelu (interpretacja pytania →
+  `WeatherQuery`, ocena → `WeatherAssessment`), a pomiędzy nimi kod: dane Open-Meteo (prognoza 16 dni, archiwum ERA5,
+  statystyka z 10 lat dla odległych terminów), model schnięcia toru, okna opadów (`trackday/tools/weather.py`).
+  Wynik modelu jest walidowany z danymi. Pytania spoza roli (terminy, ceny, dojazd, rekomendacja) – odmowa.
+- **Testy:** `pytest` – 140 testów; `scripts/evaluate_lab3.py` – 16 przypadków dla obu agentów z prawdziwym modelem
+  (wynik `qwen2.5:7b`: 16/16, [`docs/lab3/`](docs/lab3/)); regresja Agenta 1:
+  `scripts/evaluate.py --out docs/lab3/regresja_agent1_ollama_qwen2.5_7b.md` (8/11, jak w Lab 2).
+- **Ograniczenia:** [`docs/lab3/ograniczenia.md`](docs/lab3/ograniczenia.md).
+
+```powershell
+.venv\Scripts\python.exe scripts/evaluate_lab3.py --model ollama:qwen2.5:7b
+```
 
 ---
 
@@ -67,7 +117,7 @@ Pełna treść: [trackday/agents/prompts.py](trackday/agents/prompts.py). Najwa�
   cena w PLN, identyfikator, lista uwag walidacji).
 
 ### Komunikacja z modelem językowym
-Agent obsługuje dwóch dostawców modelu – wybór w panelu bocznym:
+Agent obsługuje dwóch dostawców modelu – wybór w zakładce Agent → Model:
 
 | | **Model lokalny – Ollama** (domyślny bez klucza) | **Claude – Anthropic API** |
 |---|---|---|
@@ -109,7 +159,10 @@ flowchart TD
         F[fetch_source<br/>requests / sample://] --> C[html_to_text<br/>usuwa ukryte elementy]
         C --> S[detect_injection + sanitize]
         S --> L[llm_extract<br/>treść jako dokument niezaufany]
-        L --> V[validate + normalize<br/>Pydantic, lista torów]
+        L --> P[page_dates<br/>daty i miejsca porównane ze stroną]
+        P --> V[validate + normalize<br/>Pydantic, lista torów]
+        P -. pominięta data lub cudza cena .-> R[drugie czytanie<br/>fragment albo podstrona terminu]
+        R --> V
         V --> D[deduplicate]
     end
 
@@ -123,6 +176,8 @@ flowchart TD
     DB -. kolejne etapy .-> A3[Agent 3 Meteorolog]
     DB -. kolejne etapy .-> A4[Agent 4 Strażnik Miejsc]
 ```
+
+**Zgłaszanie błędów:** w szczegółach terminu jest przycisk „Zgłoś błędny termin”. Termin dostaje oznaczenie „do weryfikacji” (flaga w kalendarzu i na liście, filtr nad kalendarzem), które zachowują kolejne wyszukiwania; zgłoszenie można cofnąć.
 
 Przepływ: UI tworzy `ScoutInput` → agent dla każdego źródła wykonuje kroki 1–5 → wyniki ze wszystkich źródeł są
 deduplikowane → `ScoutReport` trafia do SQLite i do UI. Błąd jednego źródła (np. niedostępna strona, błąd API)
@@ -148,9 +203,11 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
 
 ## 4. Aplikacja Streamlit
 
-- **Panel boczny:** lista aktywnych źródeł, pole na jednorazowo wklejony tekst, wybór modelu, data referencyjna,
-  przycisk **„Szukaj terminów (uruchom agenta)”** (lub Ctrl+Enter w polu tekstowym), tryb demo (bez LLM), filtry
-  (zakres dat, maks. koszt, tory, organizatorzy, tylko z wolnymi miejscami).
+- **Menu po lewej:** Agenci (Poszukiwacz Terminów, Nawigator, Meteorolog), Terminy, Mapa, Źródła, Tory,
+  Agent (Raport agenta, O agencie, Model), Obserwowane / Powiadomienia. Model, klucz API i data referencyjna są
+  w **Agent → Model** (wspólne dla agentów, z możliwością wyboru innego modelu dla jednego z nich).
+- **Agenci → Poszukiwacz Terminów:** lista aktywnych źródeł, pole na jednorazowo wklejony tekst,
+  przycisk **„Szukaj terminów (uruchom agenta)”** (lub Ctrl+Enter w polu tekstowym), tryb demo (bez LLM).
 - **Źródła:** stała lista stron przeszukiwanych przy każdym uruchomieniu agenta, edytowana w tabeli (`st.data_editor`):
   dodawanie i usuwanie stron, włączanie/wyłączanie, nazwa i organizator, a dla stron, które są tylko listą
   wydarzeń – **wzorzec linków do podstron** i limit podstron (agent wchodzi w każdą pasującą podstronę). Lista jest zapisywana w SQLite; przy pierwszym
@@ -163,7 +220,8 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
   osobne źródło (`manual:…`), więc automatyczne przeszukanie ich nie usuwa.
 - **Terminy:** **jeden wiersz na dzień i tor** (`st.expander`: dzień tygodnia, data, tor, organizator, liczba wydarzeń
   i wyborów, cena od, suma wolnych miejsc); po rozwinięciu – tabela wszystkich wyborów: godzina, wydarzenie,
-  nitka/odmiana (np. REVERS), grupa, wolne miejsca, cena, sesja, link. Filtr **„Grupy / poziom”** w panelu bocznym
+  nitka/odmiana (np. REVERS), grupa, wolne miejsca, cena, sesja, link. Filtry są nad kalendarzem (wspólne z Mapą);
+  filtr **„Grupy / poziom”**
   pokazuje tylko wybory z zaznaczonych grup (razem z „Tylko z wolnymi miejscami” – tylko grupy z miejscami).
   Pod listą: karta szczegółów wydarzenia (`st.metric`) i eksport JSON.
 - **Mapa:** tory z wynikami (`st.map`).
@@ -263,16 +321,24 @@ godzina rozpoczęcia i nitka REVERS rozróżniają dwa wydarzenia tego samego dn
 ## 8. Struktura projektu i dalszy rozwój
 
 ```
-app.py                      # interfejs Streamlit
+app.py                      # punkt wejścia Streamlit: nawigacja, wybór agenta
+app_pages/poszukiwacz.py    # strona Agenta 1 (uruchamianie wyszukiwania)
+app_pages/nawigator.py      # strona Agenta 2
+app_pages/meteorolog.py     # strona Agenta 3
+app_pages/{terminy,mapa,zrodla,tory,raport,o_agencie,model,obserwowane}.py  # pozostałe pozycje menu
 trackday/
   agents/base.py            # BaseAgent - wspólny interfejs agentów
   agents/event_scout.py     # Agent 1 - Poszukiwacz Terminów
-  agents/prompts.py         # instrukcje systemowe
+  agents/weather.py         # Agent 3 - Meteorolog
+  agents/prompts.py         # instrukcje systemowe obu agentów
+  tools/weather.py          # Open-Meteo, analiza godzinowa, schnięcie toru, statystyka
+  ui_common.py, ui_events.py (filtry), ui_weather.py  # wspólne elementy UI, wykresy pogody
   llm.py                    # komunikacja z modelem (Anthropic) + FakeLLM do testów
   models.py                 # schematy Pydantic (wyjście LLM, wydarzenie, raport)
   tools/fetch.py            # pobieranie źródeł (SSRF, robots.txt, limity)
   tools/html_clean.py       # HTML -> tekst, usuwanie ukrytych elementów
   tools/security.py         # detekcja prompt injection, filtr wejścia, walidacja URL
+  tools/page_dates.py       # daty ze strony czytane przez kod: rok, daty spoza strony, dB, pominięte terminy
   tools/normalize.py        # normalizacja torów, deduplikacja
   tools/maps_link.py        # link do obiektu w Mapach Google -> współrzędne toru
   tools/images.py           # zrzuty ekranu: walidacja, zmniejszenie (terminy dodawane ręcznie)
@@ -283,9 +349,10 @@ data/tracks.json            # domyślna lista torów ze współrzędnymi (potem 
 data/samples/               # strony przykładowe (zestaw testowy)
 tests/                      # testy pytest + tests/golden/expected_events.json
 scripts/evaluate.py         # testy z prawdziwym modelem -> docs/wyniki_testow_<model>.md
+scripts/evaluate_lab3.py    # testy obu agentów (Lab 3) -> docs/lab3/
 docs/testy.md               # plan i opis testów
 ```
 
-Kolejne etapy: Agent 2 Nawigator (Nominatim + haversine), Agent 3 Meteorolog (Open-Meteo), Agent 4 Strażnik Miejsc
+Kolejne etapy: Agent 2 Nawigator (Nominatim + haversine), Agent 4 Strażnik Miejsc
 (APScheduler, powiadomienia), Agent 5 Doradca (ranking i rekomendacja, czat), orkiestracja LangGraph,
 logowanie Google i Kalendarz Google, Chroma (etap 2).

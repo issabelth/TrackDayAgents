@@ -1,0 +1,47 @@
+# Kolorystyka aplikacji: jasne pastele. Tła paneli, kafelków i kalendarza (trackday/ui_theme.py) korzystają
+# z tych samych wartości *BackgroundColor, więc paletę zmienia się tylko tutaj.
+# Sama sekcja [theme] (bez [theme.dark]) = zawsze jasny motyw, także przy ciemnym motywie systemu.
+[theme]
+base = "light"
+primaryColor = "#6a5acd"
+backgroundColor = "#faf9fe"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#2b2840"
+linkColor = "#4f5fc4"
+borderColor = "#d3cde6"
+codeBackgroundColor = "#f0edfa"
+codeTextColor = "#4b3f8f"
+dataframeBorderColor = "#dcd7ec"
+dataframeHeaderBackgroundColor = "#e9e3f8"
+dataframeHeaderTextColor = "#4a4468"
+
+redColor = "#e58a92"
+orangeColor = "#eda56c"
+yellowColor = "#e3c04f"
+greenColor = "#74bf95"
+blueColor = "#74a9de"
+violetColor = "#a78fdb"
+grayColor = "#9a97ab"
+
+redBackgroundColor = "#fbdfe3"
+orangeBackgroundColor = "#fde5d2"
+yellowBackgroundColor = "#fdf3c9"
+greenBackgroundColor = "#daf2e3"
+blueBackgroundColor = "#dcebfb"
+violetBackgroundColor = "#e8e0fa"
+grayBackgroundColor = "#e9e8ef"
+
+redTextColor = "#a33a48"
+orangeTextColor = "#9a5212"
+yellowTextColor = "#7a5f00"
+greenTextColor = "#23704a"
+blueTextColor = "#2c639c"
+violetTextColor = "#6746ad"
+grayTextColor = "#646175"
+
+chartCategoricalColors = ["#74a9de", "#eda56c", "#74bf95", "#a78fdb", "#e58a92", "#e3c04f", "#9a97ab"]
+
+[theme.sidebar]
+backgroundColor = "#e8e0fa"
+secondaryBackgroundColor = "#ffffff"
+borderColor = "#cbbfea"

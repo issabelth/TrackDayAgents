@@ -107,7 +107,8 @@ def test_detail_page_limit(web):
 def test_no_matching_links_falls_back_to_listing(web):
     src = make_source(LISTING_URL, detail_link_pattern="nie-ma-takiego")
     report, llm = run(src)
-    assert web == [] and len(llm.calls) == 1
+    # pominięty termin 28.11 jest czytany drugi raz z listy, bez wchodzenia na podstronę spoza wzorca
+    assert web == [] and len(llm.calls) == 2 and "28.11.2026" in llm.calls[1][1]
     assert report.events[0].name == "z listy"
     assert any("Żaden link nie pasuje" in w for w in report.sources[0].warnings)
 

@@ -8,7 +8,7 @@
     {"name": "Autodrom Jastrząb", "country": "PL", "lat": 51.2475, "lon": 20.9640, "aliases": ["jastrząb", "jastrzab", "autodrom jastrząb", "autodrom jastrzab"]},
     {"name": "Automotodrom Brno", "country": "CZ", "lat": 49.2036, "lon": 16.4442, "aliases": ["brno", "automotodrom brno", "masaryk circuit", "masaryk ring", "tor brno"]},
     {"name": "Autodrom Most", "country": "CZ", "lat": 50.5197, "lon": 13.6081, "aliases": ["most", "autodrom most"]},
-    {"name": "Slovakia Ring", "country": "SK", "lat": 48.0539, "lon": 17.5653, "aliases": ["slovakia ring", "slovakiaring", "orechová potôň"]},
+    {"name": "Slovakia Ring", "country": "SK", "lat": 48.0539, "lon": 17.5653, "aliases": ["slovakia ring", "slovakiaring", "slovak ring", "orechová potôň"]},
     {"name": "Pannonia-Ring", "country": "HU", "lat": 47.3122, "lon": 17.0386, "aliases": ["pannonia ring", "pannonia-ring", "pannoniaring", "pannónia ring"]},
     {"name": "Hungaroring", "country": "HU", "lat": 47.5789, "lon": 19.2486, "aliases": ["hungaroring", "mogyoród"]},
     {"name": "Lausitzring", "country": "DE", "lat": 51.5333, "lon": 13.9264, "aliases": ["lausitzring", "eurospeedway lausitz"]}

@@ -1,0 +1,11 @@
+# Końce linii: zawsze LF (w repozytorium i w katalogu roboczym), niezależnie od core.autocrlf.
+* text=auto eol=lf
+
+# Pliki binarne - bez żadnej konwersji
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.pdf binary
+*.db binary
+*.sqlite binary

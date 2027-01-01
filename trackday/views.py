@@ -44,6 +44,11 @@ class DayGroup:
         return f"{WEEKDAYS[a.weekday()]} {first} - {WEEKDAYS[b.weekday()]} {b:%d.%m.%Y} ({self.n_days} dni)"
 
     @property
+    def reported(self) -> bool:
+        """Czy użytkownik zgłosił któryś z terminów jako błędny."""
+        return any(e.reported_at for e in self.events)
+
+    @property
     def seats_left(self) -> int | None:
         known = [r["Wolne miejsca"] for r in self.rows if isinstance(r["Wolne miejsca"], int)]
         return sum(known) if known else None
@@ -62,6 +67,8 @@ class DayGroup:
             parts.append(f"od {self.min_price:.0f} zł")
         seats = self.seats_left
         parts.append(f"wolne miejsca: {seats}" if seats is not None else "wolne miejsca: ?")
+        if self.reported:
+            parts.append(":orange[:material/flag: do weryfikacji]")
         return " · ".join(parts)
 
 
@@ -87,7 +94,8 @@ def choice_rows(e: TrackDayEvent, groups: set[str] | None = None, only_available
         "Organizator": e.organizer,
     }
     rows = []
-    notes = "; ".join(([f"nie ma go już na stronie (od {e.missing_since:%d.%m.%Y})"] if e.missing_since else [])
+    notes = "; ".join((["do weryfikacji (zgłoszony jako błędny)"] if e.reported_at else [])
+                      + ([f"nie ma go już na stronie (od {e.missing_since:%d.%m.%Y})"] if e.missing_since else [])
                       + e.issues)
     if e.variants:
         for v in e.variants:
@@ -205,10 +213,11 @@ def by_date(days: list[DayGroup]) -> dict[date, list[DayGroup]]:
 def chip_label(d: DayGroup, color: str, day: date | None = None) -> str:
     """Krótki opis wpisu w komórce kalendarza `day`: godzina + tor (+ liczba wydarzeń, dzień k/n)."""
     day = day or d.day
+    flag = ":orange[:material/flag:] " if d.reported else ""
     if day != d.day:  # kolejny dzień wydarzenia kilkudniowego
-        return f":{color}[▬] {d.track} · dzień {(day - d.day).days + 1}/{d.n_days}"
+        return f"{flag}:{color}[▬] {d.track} · dzień {(day - d.day).days + 1}/{d.n_days}"
     times = sorted(e.start_time for e in d.events if e.start_time)
-    label = f":{color}[●] " + (f"{times[0]} " if times else "") + d.track
+    label = f"{flag}:{color}[●] " + (f"{times[0]} " if times else "") + d.track
     if len(d.events) > 1:
         label += f" ({len(d.events)})"
     if d.n_days > 1:

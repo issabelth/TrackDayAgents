@@ -5,7 +5,8 @@ Rola: zbieranie informacji o torowaniach ze stron organizatorów.
 Przepływ dla każdego źródła:
     fetch_source -> [tryb podstron: find_detail_links -> fetch_detail dla każdej podstrony]
     -> html_to_text (+ extract_variants: warianty sesja × grupa ze sklepu) -> detect_injection -> sanitize -> (chunking)
-    -> LLM (structured output: ExtractionResult) -> walidacja/normalizacja -> TrackDayEvent
+    -> LLM (structured output: ExtractionResult) -> sprawdzenie dat, miejsc i cen ze stroną (PageDates)
+    -> walidacja/normalizacja -> TrackDayEvent -> [drugie czytanie: daty ze strony, których model nie zwrócił]
 Na końcu: deduplikacja między źródłami i (opcjonalnie) zapis do SQLite.
 """
 
@@ -20,7 +21,8 @@ from urllib.parse import urljoin
 from pydantic import BaseModel, Field, ValidationError
 
 from trackday.agents.base import BaseAgent
-from trackday.agents.prompts import EVENT_SCOUT_SYSTEM, EVENT_SCOUT_USER_TEMPLATE, MANUAL_IMPORT_USER_TEMPLATE
+from trackday.agents.prompts import (
+    EVENT_SCOUT_REREAD_TEMPLATE, EVENT_SCOUT_SYSTEM, EVENT_SCOUT_USER_TEMPLATE, MANUAL_IMPORT_USER_TEMPLATE)
 from trackday.config import Settings, get_settings
 from trackday.llm import LLMError, StructuredLLM
 from trackday.models import (
@@ -38,9 +40,14 @@ from trackday.storage.db import EventRepository
 from trackday.tools.fetch import FetchError, fetch_source, fetch_url
 from trackday.tools.images import PreparedImage
 from trackday.tools.html_clean import extract_links, html_to_text, split_into_chunks
-from trackday.tools.normalize import build_tracks, deduplicate, default_track_defs, event_id, match_track
+from trackday.tools.normalize import (
+    ISSUE_FOREIGN_PRICE, ISSUE_NOISE_PRICE, ISSUE_ONE_DAY, build_tracks, deduplicate, default_track_defs, event_id, match_track)
+from trackday.tools.page_dates import PageDate, PageDates, is_sold_out, number_used_otherwise, price_in_block
 from trackday.tools.variants import extract_variants
 from trackday.tools.security import detect_injection, same_site, sanitize_text, wrap_untrusted
+
+# Ile pominiętych terminów jednego źródła agent czyta drugi raz (każdy to osobne zapytanie do modelu)
+MAX_REREAD = 15
 
 # Przybliżone kursy do przeliczeń w PoC (do zastąpienia API kursów walut).
 FX_TO_PLN = {"PLN": 1.0, "EUR": 4.30, "CZK": 0.17, "HUF": 0.011}
@@ -48,6 +55,15 @@ FX_TO_PLN = {"PLN": 1.0, "EUR": 4.30, "CZK": 0.17, "HUF": 0.011}
 
 _TIME_RX = re.compile(r"(?<![\d.])([01]?\d|2[0-3])[.:]([0-5]\d)(?![\d.])")
 _TIME_HINT_RX = re.compile(r"(?:godz\.?|godzina|start|o)\s*([01]?\d|2[0-3])[.:]([0-5]\d)(?![\d.])", re.I)
+
+
+_URL_RX = re.compile(r"https?://[^\s<>\"'()\[\]]+")
+
+
+def single_url(text: str | None) -> str | None:
+    """Jedyny adres http(s) w tekście (bez końcowej interpunkcji) albo None, gdy linków jest 0 lub kilka."""
+    urls = {u.rstrip(".,;:!?") for u in _URL_RX.findall(text or "")}
+    return urls.pop() if len(urls) == 1 else None
 
 
 def _parse_time(text: str | None, require_hint: bool = False) -> str | None:
@@ -178,11 +194,20 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                                       f"{len(parsed.events)} terminów ({result.input_tokens} tok. wej.)."))
 
         page_url = src.url if src.url.startswith(("http://", "https://")) else None
+        # sam tekst można sprawdzić wzorcami; dat ze zrzutów ekranu kod nie widzi
+        dates = PageDates(clean, ref, self._tracks) if clean.strip() and not images else None
         events: list[TrackDayEvent] = []
         for ev in parsed.events:
             if track:
                 ev.track = track
-            converted, problem = self._to_event(ev, msrc, page_url, ref)
+            converted, problem = self._to_event(ev, msrc, page_url, ref, dates=dates)
+            if converted is None and dates is not None:
+                # terminy przegląda użytkownik, więc niepotwierdzoną datę pokazujemy z uwagą zamiast odrzucać
+                converted, other = self._to_event(ev, msrc, page_url, ref)
+                if converted is not None:
+                    converted.issues.append(f"sprawdź termin: {problem}")
+                    sr.warnings.append(f"Sprawdź wpis '{ev.name}': {problem}")
+                problem = other or problem
             if converted is None:
                 sr.rejected_events += 1
                 sr.warnings.append(f"Odrzucono wpis '{ev.name}': {problem}")
@@ -239,7 +264,8 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 pages.append(self._clean_page(src.name, fetched.content, base_url, sr, report))
 
         # 2-3. Detekcja prompt injection i ekstrakcja przez LLM (każda strona osobno, długie - fragmentami)
-        extracted: list[tuple[ExtractedEvent, str | None, list[EventVariant]]] = []
+        extracted: list[tuple[ExtractedEvent, str | None, list[EventVariant], PageDates]] = []
+        checked: list[tuple[str, PageDates, list[TrackDayEvent]]] = []
         for label, text, hidden_text, page_url, variants in pages:
             got = self._extract_page(src, label, text, hidden_text, data, sr, report)
             if got is None:  # błąd modelu - przerywamy to źródło
@@ -249,23 +275,151 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 sr.warnings.append(f"{label}: model zwrócił {len(got)} wydarzeń, a strona ma {len(variants)} "
                                    f"wariantów - warianty pominięto.")
                 variants = []
-            extracted.extend((ev, page_url, variants) for ev in got)
+            dates = PageDates(text, data.reference_date, getattr(self, "_tracks", None),
+                              detail_url=page_url if detail_mode else None)
+            checked.append((label, dates, []))
+            extracted.extend((ev, page_url, variants, dates) for ev in got)
         sr.raw_events = len(extracted)
 
         # 4. Walidacja i normalizacja
+        # Wklejony tekst nie ma strony źródła, na którą można by wskazać. Gdy jest w nim dokładnie jeden link
+        # (np. wspólne „Zapisy: https://…” dla kilku terminów), a model go nie przypisał - używamy go.
+        shared_url = single_url(data.pasted_text) if src.kind == "text" else None
         events: list[TrackDayEvent] = []
-        for ev, page_url, variants in extracted:
+        for ev, page_url, variants, dates in extracted:
+            filled = False
+            if shared_url and not (ev.url or "").strip():
+                ev, filled = ev.model_copy(update={"url": shared_url}), True
             converted, problem = self._to_event(ev, src, page_url, data.reference_date, detail_page=detail_mode,
-                                                variants=variants)
+                                                variants=variants, dates=dates)
             if converted is None:
                 sr.rejected_events += 1
                 sr.warnings.append(f"Odrzucono wpis '{ev.name}': {problem}")
             else:
+                next(evs for _, d, evs in checked if d is dates).append(converted)
+                if filled:
+                    converted.issues.append("link uzupełniony z treści (jedyny link w tekście)")
                 events.append(converted)
+        if extracted and not detail_mode and src.kind != "text":
+            for label, dates, evs in checked:
+                found = self._reread_missing(src, label, dates, evs, data, sr, report)
+                evs.extend(found)
+                events.extend(found)
+                self._recheck_prices(src, label, dates, evs, data, sr, report)
         sr.valid_events = len(events)
         report.steps.append(AgentStep(tool="validate",
                                       detail=f"{src.name}: {len(events)} poprawnych, {sr.rejected_events} odrzuconych."))
+        self._check_completeness(src, checked, detail_mode, sr, report)
         return sr, events
+
+    def _reread_missing(self, src: Source, label: str, dates: PageDates, events: list[TrackDayEvent],
+                        data: ScoutInput, sr: SourceReport, report: ScoutReport) -> list[TrackDayEvent]:
+        """Drugie czytanie: dla każdej pominiętej daty model dostaje tylko fragment strony o tym terminie.
+
+        Mały model gubi pojedyncze terminy w długiej liście. Gdy przy dacie nie ma toru, a jest link do podstrony
+        terminu, czytana jest podstrona (miejsce bywa podane dopiero tam).
+        """
+        missing = dates.missing_dates([(e.date_start, e.date_end, e.track) for e in events])
+        found: list[TrackDayEvent] = []
+        robots: dict = {}
+        base = src.base_url or src.url
+        for p in missing[:MAX_REREAD]:
+            text, link = dates.excerpt(p), next(iter(dates.near_links(p)), None)
+            # gdy użytkownik podał wzorzec podstron, agent nie wchodzi na inne
+            page = dates.own_page(p) if not p.tracks and not src.detail_link_pattern else None
+            if page and page.startswith(("http://", "https://")) and same_site(page, base):
+                try:
+                    if robots:
+                        time.sleep(self.settings.crawl_delay_s)
+                    fetched = fetch_url(page, self.settings, robots)
+                    sr.detail_pages += 1
+                    _, full, hidden, _, _ = self._clean_page(f"{src.name} → {page}", fetched.content,
+                                                             fetched.final_url, sr, report)
+                    if detect_injection(full) or detect_injection(hidden):
+                        sr.suspicious_content = True
+                        sr.warnings.append(f"{page}: wykryto podejrzane fragmenty (możliwy prompt injection).")
+                    about = PageDates(full, data.reference_date, getattr(self, "_tracks", None)).text_about(p.start)
+                    if about:
+                        text, link = about, fetched.final_url
+                except FetchError as e:
+                    sr.warnings.append(f"Nie pobrano podstrony {page}: {e}")
+            if ev := self._reread_one(src, label, dates, p, text, link, data, sr, report):
+                found.append(ev)
+        if missing:
+            report.steps.append(AgentStep(
+                tool="reread_missing", ok=len(found) == len(missing),
+                detail=f"{src.name}: drugie czytanie {min(len(missing), MAX_REREAD)} pominiętych terminów, "
+                       f"odczytano {len(found)}."))
+        return found
+
+    def _recheck_prices(self, src: Source, label: str, dates: PageDates, events: list[TrackDayEvent],
+                        data: ScoutInput, sr: SourceReport, report: ScoutReport) -> None:
+        """Cena, której nie ma przy danym terminie, pochodzi z sąsiedniego - termin jest czytany osobno.
+        Gdy i to nie da ceny stojącej przy terminie, zostaje on bez ceny."""
+        wrong = dates.foreign_prices([(e.date_start, e.date_end, e.track, e.price) for e in events])
+        fixed = 0
+        for n, (i, p) in enumerate(wrong):
+            e = events[i]
+            again = self._reread_one(src, label, dates, p, dates.excerpt(p), None, data, sr, report) \
+                if n < MAX_REREAD else None
+            if again is not None and again.price is not None and price_in_block(p.block, again.price):
+                e.issues.append(f"cena poprawiona według strony (model podał {e.price:g})")
+                e.price, e.currency = again.price, again.currency
+                e.price_pln, e.price_note = again.price_pln, again.price_note
+                fixed += 1
+            else:
+                e.issues.append(ISSUE_FOREIGN_PRICE)
+                e.price = e.currency = e.price_pln = e.price_note = None
+                sr.warnings.append(f"{label}: nie udało się odczytać ceny terminu {dates.describe(p)}")
+        if wrong:
+            report.steps.append(AgentStep(
+                tool="recheck_prices", ok=fixed == len(wrong),
+                detail=f"{src.name}: {len(wrong)} cen z innego terminu, poprawiono {fixed}."))
+
+    def _reread_one(self, src: Source, label: str, dates: PageDates, p: PageDate, text: str, link: str | None,
+                    data: ScoutInput, sr: SourceReport, report: ScoutReport) -> TrackDayEvent | None:
+        limit = getattr(self.llm, "max_chunk_chars", None) or self.settings.max_chunk_chars
+        user = EVENT_SCOUT_REREAD_TEMPLATE.format(
+            reference_date=data.reference_date.isoformat(), source_name=label,
+            organizer=src.organizer or "nieznany", event_date=p.label, document=wrap_untrusted(text[:limit], label))
+        sr.chars_sent_to_llm += len(user)
+        try:
+            result = self.llm.extract(EVENT_SCOUT_SYSTEM, user, ExtractionResult)
+        except LLMError as e:  # terminy z pierwszego czytania zostają
+            sr.warnings.append(f"Drugie czytanie terminu {p.label}: {e}")
+            return None
+        report.input_tokens += result.input_tokens
+        report.output_tokens += result.output_tokens
+        for ev in result.parsed.events:
+            sr.raw_events += 1
+            if not (ev.url or "").strip():
+                ev.url = link
+            converted, _ = self._to_event(ev, src, src.base_url or None, data.reference_date, dates=dates)
+            if converted is not None and (converted.date_start, converted.date_end) == (p.start, p.end):
+                converted.issues.append("odczytano w drugim czytaniu strony")
+                return converted
+            sr.rejected_events += 1
+        return None
+
+    @staticmethod
+    def _check_completeness(src: Source, checked: list[tuple[str, PageDates, list[TrackDayEvent]]],
+                            detail_mode: bool, sr: SourceReport, report: ScoutReport) -> None:
+        """Ostrzega o terminach, których daty są na stronie, a których model nie zwrócił (albo je odrzucono)."""
+        skipped = 0
+        for label, dates, events in checked:
+            if detail_mode and events:
+                continue  # podstrona opisuje jedno wydarzenie; inne daty to np. „zobacz też”
+            missing = [dates.describe(p)
+                       for p in dates.missing_dates([(e.date_start, e.date_end, e.track) for e in events])]
+            if missing:
+                skipped += len(missing)
+                sr.warnings.append(f"{label}: na stronie są daty bez odczytanego terminu ({len(missing)}) - sprawdź "
+                                   f"je ręcznie: {', '.join(missing[:15])}{' …' if len(missing) > 15 else ''}")
+        if any(d.dates for _, d, _ in checked):
+            report.steps.append(AgentStep(
+                tool="check_completeness", ok=not skipped,
+                detail=f"{src.name}: " + (f"{skipped} dat ze strony bez odczytanego terminu." if skipped
+                                          else "każda przyszła data ze strony ma odczytany termin.")))
 
     def _clean_page(self, label: str, html: str, page_url: str | None, sr: SourceReport,
                     report: ScoutReport) -> tuple[str, str, str, str | None, list[EventVariant]]:
@@ -375,8 +529,9 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
         return extracted
 
     def _to_event(self, ev: ExtractedEvent, src: Source, base_url: str | None, ref: date,
-                  detail_page: bool = False, variants: list[EventVariant] | None = None
-                  ) -> tuple[TrackDayEvent | None, str]:
+                  detail_page: bool = False, variants: list[EventVariant] | None = None,
+                  dates: PageDates | None = None) -> tuple[TrackDayEvent | None, str]:
+        """``dates`` - daty odczytane ze strony przez kod; bez nich (np. zrzut ekranu) data nie jest sprawdzana."""
         issues: list[str] = []
         try:
             start = date.fromisoformat(ev.date_start.strip())
@@ -393,9 +548,6 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 end = None
             if end == start:
                 end = None
-        if start < ref:
-            issues.append("termin w przeszłości")
-
         start_time = (_parse_time(ev.start_time) or _parse_time(ev.name, require_hint=True)
                       or _parse_time(ev.notes, require_hint=True))
         track_layout = (ev.track_layout or "").strip()[:60] or None
@@ -407,6 +559,23 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
         track = match_track(ev.track, getattr(self, "_tracks", None))
         if track is None:
             issues.append("tor spoza listy znanych torów")
+
+        block = ""  # fragment strony opisujący ten termin
+        if dates is not None:
+            link = urljoin(base_url, ev.url.strip()) if base_url and ev.url else ev.url
+            checked = dates.check(start, end, name=ev.name, url=link, track=track.name if track else None,
+                                  track_text=ev.track)
+            if checked.problem:
+                return None, checked.problem
+            start, end = checked.start, checked.end
+            if checked.note:
+                issues.append(checked.note)
+            if checked.end_removed:
+                issues.append(ISSUE_ONE_DAY)
+            if checked.match is not None:
+                block = checked.match.block
+        if start < ref:
+            issues.append("termin w przeszłości")
 
         organizer = (ev.organizer or "").strip() or src.organizer or "nieznany"
 
@@ -432,7 +601,11 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 return None, "brak linku do wydarzenia"
 
         variants = variants or []
+        noise = dates.noise if dates is not None else set()
         price = ev.price if ev.price is not None and ev.price >= 0 else None
+        if price in noise and not number_used_otherwise(dates.text, int(price), "price"):
+            price = None
+            issues.append(ISSUE_NOISE_PRICE)
         v_prices = [v.price for v in variants if v.price is not None]
         if v_prices:  # cena ze sklepu (najniższa z wariantów) jest pewniejsza niż odczyt modelu
             price, ev.currency = min(v_prices), next(v.currency for v in variants if v.price == min(v_prices))
@@ -454,6 +627,11 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
 
         seats_left = ev.seats_left if ev.seats_left is None or ev.seats_left >= 0 else None
         seats_total = ev.seats_total if ev.seats_total is None or ev.seats_total > 0 else None
+        if seats_left in noise and not number_used_otherwise(dates.text, seats_left, "seats"):
+            issues.append(f"model podał limit hałasu ({seats_left} dB) jako wolne miejsca - pominięto")
+            seats_left = 0 if is_sold_out(block) else None
+        if seats_total in noise and not number_used_otherwise(dates.text, seats_total, "seats"):
+            seats_total = None
         if seats_left is not None and seats_total is not None and seats_left > seats_total:
             issues.append("wolnych miejsc więcej niż puli - pominięto pulę")
             seats_total = None

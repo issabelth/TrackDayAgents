@@ -10,6 +10,7 @@ data/*.db-journal
 2026.11.08_PAAI_Lab2.pdf
 .claude/
 .vs/
+*.pyproj.user
 PythonSettings.json
 .idea/
 .vscode/

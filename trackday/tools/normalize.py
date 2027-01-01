@@ -68,6 +68,19 @@ def match_track(name: str, tracks: tuple[Track, ...] | None = None) -> Track | N
     return None
 
 
+def tracks_in_text(text: str, tracks: tuple[Track, ...]) -> list[Track]:
+    """Znane tory wymienione w pytaniu z nazwy lub miejscowości, także w odmianie („w Poznaniu”, „na Torze Łódź”)."""
+    folded = _fold(text)
+    out: list[Track] = []
+    candidates = sorted(((a, t) for t in tracks for a in t.aliases if len(a) >= 4), key=lambda x: -len(x[0]))
+    for alias, t in candidates:
+        words = [re.escape(re.sub(r"[aeiouy]$", "", w) if len(w) > 3 else w) + r"[a-z]{0,3}" for w in alias.split()]
+        folded, n = re.subn(r"\b" + " ".join(words) + r"\b", " | ", folded)  # fragment liczy się tylko raz
+        if n and t not in out:
+            out.append(t)
+    return out
+
+
 def normalize_organizer(name: str) -> str:
     return _fold(name)
 
@@ -107,12 +120,22 @@ def same_stored_event(old: TrackDayEvent, new: TrackDayEvent) -> bool:
     return True
 
 
+# Uwagi, po których stara wartość z bazy jest błędna i nie wolno jej przywracać przy aktualizacji terminu
+ISSUE_ONE_DAY = "według strony termin jednodniowy"
+ISSUE_NOISE_PRICE = "model podał limit hałasu (dB) jako cenę - pominięto"
+ISSUE_FOREIGN_PRICE = "ceny podanej przez model nie ma przy tym terminie na stronie - pominięto"
+
+
 def merge_stored(old: TrackDayEvent, new: TrackDayEvent) -> TrackDayEvent:
     """Aktualizacja zapisanego terminu: obowiązują nowe dane, ale pola, których nowe wyszukiwanie nie podało
     (np. cena widoczna tylko na jednej ze stron), zostają z poprzedniego zapisu. Liczba wolnych miejsc
     zawsze pochodzi z nowego odczytu - stara mogłaby być nieaktualna."""
     keep = ["date_end", "start_time", "track_layout", "price", "currency", "price_pln", "price_note",
             "seats_total", "lat", "lon"]
+    if ISSUE_ONE_DAY in new.issues:
+        keep.remove("date_end")
+    if ISSUE_NOISE_PRICE in new.issues or ISSUE_FOREIGN_PRICE in new.issues:
+        keep = [f for f in keep if f not in ("price", "currency", "price_pln", "price_note")]
     upd = {f: getattr(old, f) for f in keep if getattr(new, f) is None and getattr(old, f) is not None}
     if upd.get("price") is not None and new.price is None:
         upd["currency"], upd["price_pln"] = old.currency, old.price_pln
