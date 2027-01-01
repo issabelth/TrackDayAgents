@@ -15,7 +15,7 @@
   .sub { color: #555; font-size: 10.5pt; }
   .meta { color: #444; margin: 6px 0 10px; }
   table { border-collapse: collapse; width: 100%; margin: 6px 0 8px; font-size: 9.3pt; }
-  tr { break-inside: avoid; }
+  tr { break-inside: avoid; } tr:has(th) { break-after: avoid; }
   th, td { border: 1px solid #b9c6d2; padding: 3px 6px; vertical-align: top; text-align: left; }
   th { background: #e5eef6; }
   code { font-family: Consolas, monospace; font-size: 8.9pt; background: #f1f3f5; padding: 0 2px; }
@@ -40,13 +40,14 @@
 
 <h1>TrackDay Agents</h1>
 <div class="sub">Laboratorium 4 – implementacja trzeciego agenta AI: <b>Agent 2 „Nawigator” (Location Agent)</b></div>
-<div class="meta">Autor: Izabela Gańko · 08.12.2026 · Python 3.15 · Streamlit 1.67 · LLM: Ollama (qwen2.5:7b) lub Claude Haiku 5.5 · mapy: OpenStreetMap (Nominatim, OSRM)</div>
+<div class="meta">Autor: Izabela Gańko · 08.12.2026, aktualizacja 01.01.2027 · Python 3.15 · Streamlit 1.67 · LLM: Ollama (qwen2.5:7b) lub Claude Haiku 5.5 · mapy: OpenStreetMap (Nominatim, OSRM)</div>
 
 <div class="box"><b>TrackDay Agents</b> to system multiagentowy, który pomaga motocyklistom znaleźć torowania (track days).
 W Laboratorium 2 powstał Agent 1 „Poszukiwacz Terminów” (zbiera terminy ze stron organizatorów), w Laboratorium 3 –
 Agent 3 „Meteorolog” (ocenia pogodę na torze godzina po godzinie). W Laboratorium 4 aplikację rozbudowano o trzeciego,
 niezależnego agenta – <b>Nawigatora</b>, który liczy odległość i czas dojazdu z miejsca użytkownika na tory, podaje godzinę
-wyjazdu i wybiera torowania w zasięgu dojazdu. Użytkownik wybiera agenta w menu aplikacji; agenci nadal nie komunikują
+wyjazdu i wybiera torowania w zasięgu dojazdu. Sprawozdanie opisuje aplikację w stanie z 01.01.2027; zmiany od
+pierwszej wersji (08.12.2026) zebrano w p. 1.1, a ponowione testy – w p. 5.8. Użytkownik wybiera agenta w menu aplikacji; agenci nadal nie komunikują
 się automatycznie (orkiestracja – w kolejnych etapach).</div>
 
 <b>Spis treści</b>
@@ -61,30 +62,50 @@ się automatycznie (orkiestracja – w kolejnych etapach).</div>
 
 <!-- ============================================================ -->
 <h2>1. Rozbudowana aplikacja – trzech agentów</h2>
-<p>Aplikacja z Laboratorium 3 została rozbudowana, a nie napisana od nowa. W menu <b>„Agenci”</b> (<code>st.navigation</code>
-w <code>app.py</code>) doszła trzecia strona – <b>Nawigator</b> (<code>app_pages/nawigator.py</code>, adres
+<p>Aplikacja z Laboratorium 3 została rozbudowana, a nie napisana od nowa. W grupie <b>„Agenci”</b> menu po lewej stronie (<code>app.py</code>) doszła trzecia strona – <b>Nawigator</b> (<code>app_pages/nawigator.py</code>, adres
 <code>/dojazd</code>), umieszczona między Poszukiwaczem a Meteorologiem, zgodnie z numeracją agentów w projekcie. Każda
 strona ma własny nagłówek, ikonę, kolorową plakietkę „Agent N · nazwa” i opis roli, więc zawsze widać, który agent realizuje
-zadanie. Strona Poszukiwacza nie zmieniła się; Meteorolog dostał ten sam przełącznik „Pytanie / Formularz” co
+zadanie. Terminy, mapa, źródła i tory mają osobne strony, wspólne dla wszystkich agentów. Meteorolog dostał ten sam przełącznik „Pytanie / Formularz” co
 Nawigator (wcześniej pytanie i pola były na jednym formularzu i trzeba było pamiętać, że pola mają pierwszeństwo).</p>
 <table>
   <tr><th style="width:24%">Element</th><th>Co zawiera</th></tr>
-  <tr><td>Menu „Agenci”</td><td><b>Poszukiwacz Terminów</b> (strona domyślna), <b>Nawigator</b> (<code>/dojazd</code>), <b>Meteorolog</b> (<code>/pogoda</code>)</td></tr>
-  <tr><td>Nawigator – zapytanie</td><td>przełącznik <b>„Pytanie / Formularz”</b> – widać tylko wybrany sposób. <b>Pytanie</b> w języku naturalnym (np. „Jakie torowania w czerwcu do 300 km od Warszawy?”, „O której wyjechać z Łodzi, żeby być na Torze Poznań na 8:00?”, „Jakie torowania w czerwcu?”) <b>albo formularz</b>: miejsce startu (miasto, adres lub współrzędne), tor, godzina przyjazdu, maks. km drogą, maks. godzin jazdy, zakres dat terminów. Bez miejsca startu agent pokazuje same terminy. W panelu bocznym – model i data referencyjna</td></tr>
+  <tr><td>Menu po lewej stronie</td><td><b>Agenci</b>: Poszukiwacz Terminów, Nawigator (<code>/dojazd</code>), Meteorolog (<code>/pogoda</code>) · <b>Terminy</b> (strona domyślna) · <b>Do weryfikacji</b> · <b>Mapa</b> · <b>Źródła</b> · <b>Tory</b> · <b>Agent</b>: Raport agenta, O agencie, Model · <b>Obserwowane / Powiadomienia</b> (miejsce na Agenta 4, jeszcze bez działania)</td></tr>
+  <tr><td>Terminy i Mapa</td><td>wspólna lista terminów zebranych przez Poszukiwacza: kalendarz (miesiąc, tydzień) albo lista; filtry nad kalendarzem (daty, dni tygodnia, koszt, tory, organizatorzy, grupy, wolne miejsca) działają też na mapie; terminy zdjęte ze strony organizatora są domyślnie ukryte; przycisk „Zgłoś błędny termin”</td></tr>
+  <tr><td>Do weryfikacji</td><td>zgłoszone terminy: akceptacja, poprawa danych, usunięcie i przywrócenie; kolejne wyszukiwania nie cofają tych decyzji</td></tr>
+  <tr><td>Agent → Model</td><td>jeden wybór modelu i data referencyjna dla wszystkich agentów (można wskazać inny model dla wybranego agenta); model lokalny wczytuje się w tle</td></tr>
+  <tr><td>Nawigator – zapytanie</td><td>przełącznik <b>„Pytanie / Formularz”</b> – widać tylko wybrany sposób. <b>Pytanie</b> w języku naturalnym (np. „Jakie torowania w czerwcu do 300 km od Warszawy?”, „O której wyjechać z Łodzi, żeby być na Torze Poznań na 8:00?”, „Jakie torowania w czerwcu?”) <b>albo formularz</b>: miejsce startu (miasto, adres lub współrzędne), tor, godzina przyjazdu, maks. km drogą, maks. godzin jazdy, zakres dat terminów. Bez miejsca startu agent pokazuje same terminy. Model w użyciu jest podany nad formularzem, zmiana – w Agent → Model</td></tr>
   <tr><td>Nawigator – wynik</td><td><b>trzy widoki</b> zależnie od pytania:
     <b>wiele torów</b> – metryki: tory w zasięgu, najbliższy tor, czas dojazdu, liczba terminów, wyjazd; mapa i tabela torów (km drogą, czas jazdy, linia prosta, w zasięgu, wyjazd, liczba terminów, źródło danych);
     <b>jeden tor</b> – nagłówek „Łódź → Tor Poznań”, metryki: odległość drogą, czas jazdy, wyjazd, terminy na torze (i „mieści się / poza limitem”, gdy podano limit), mapa z przyciskiem trasy w OpenStreetMap, bez tabeli torów;
     <b>bez miejsca startu</b> – liczba terminów i torów, najbliższy termin, mapa torów z terminami.
     Zawsze: kroki agenta na żywo, plakietki (trasy OSRM / szacunek, limit, zakres dat), odpowiedź Nawigatora, <b>mapa z dymkami</b> (po najechaniu na punkt: tor, km i czas jazdy z miejsca startu, status, wyjazd, liczba terminów), <b>tabela terminów</b> z bazy Poszukiwacza (data, tor, wydarzenie, organizator, cena, wolne miejsca, km, czas jazdy, link do zapisów) z przyciskiem <b>„Szczegóły”</b> – okno z dojazdem, trasą w OpenStreetMap, ceną, miejscami i przejściem do Meteorologa; wskazówki, uwagi walidacji, ślad działania, eksport JSON</td></tr>
-  <tr><td>Meteorolog – zapytanie</td><td>przełącznik „Pytanie / Formularz”: samo pytanie albo termin z bazy lub tor i data z godzinami jazdy; przejście „Sprawdź pogodę” z Poszukiwacza lub Nawigatora otwiera formularz z wybranym terminem</td></tr>
-  <tr><td>Nawigator – „O agencie”</td><td>rola, przepływ, oba prompty systemowe i schematy JSON wyników modelu</td></tr>
+  <tr><td>Meteorolog – zapytanie</td><td>przełącznik „Pytanie / Formularz”: samo pytanie albo termin z bazy lub tor i data z godzinami jazdy; w pytaniu może być też miasto lub cały miesiąc; przejście „Sprawdź pogodę” ze szczegółów terminu otwiera formularz z wybranym terminem</td></tr>
+  <tr><td>Agent → O agencie</td><td>dla każdego z trzech agentów: rola, przepływ, prompty systemowe i schematy JSON wyników modelu</td></tr>
 </table>
 <p><b>Uruchomienie</b> – bez zmian: <code>.venv\Scripts\python.exe -m streamlit run app.py</code> (Ollama z modelem
 <code>qwen2.5:7b</code> lub klucz API Anthropic). Nominatim i OSRM nie wymagają klucza.</p>
 
 <figure>
   <img src="../img/lab4_nawigator_formularz.png" alt="Strona Nawigatora – formularz">
-  <figcaption>Rys. 1. Strona Nawigatora: menu „Agenci” z trzema agentami, własny nagłówek i opis roli, przełącznik „Pytanie / Formularz” i formularz (miejsce startu, tor, godzina przyjazdu, limity, zakres dat).</figcaption>
+  <figcaption>Rys. 1. Strona Nawigatora: menu z trzema agentami i stronami wspólnymi, własny nagłówek i opis roli, przełącznik „Pytanie / Formularz” i formularz (miejsce startu, tor, godzina przyjazdu, limity, zakres dat).</figcaption>
+</figure>
+
+<h3>1.1. Zmiany od pierwszej wersji sprawozdania (08.12.2026 → 01.01.2027)</h3>
+<table>
+  <tr><th style="width:24%">Obszar</th><th>Co się zmieniło</th></tr>
+  <tr><td>Nawigator</td><td>terminy kilkudniowe z pełnym zakresem („21-22.06”); listę terminów w odpowiedzi zawsze wypisuje kod (do 10 pozycji, reszta w tabeli); zdania modelu z niepełną listą terminów lub datą spoza danych są usuwane; „Wawa” = Warszawa</td></tr>
+  <tr><td>Poszukiwacz Terminów</td><td>daty, miejsca i ceny od modelu są sprawdzane z treścią strony (<code>tools/page_dates.py</code>); terminy pominięte przez model czytane są drugi raz, z samego fragmentu strony; ostrzeżenie o datach bez odczytanego terminu</td></tr>
+  <tr><td>Meteorolog</td><td>tor i datę zapisane w pytaniu czyta kod; pytanie o miasto → najbliższy znany tor do 30 km; pytanie o cały miesiąc → statystyka z 10 lat</td></tr>
+  <tr><td>Kontrola użytkownika</td><td>„Zgłoś błędny termin” i strona „Do weryfikacji” (Rys. 3) – człowiek zatwierdza, poprawia lub usuwa dane odczytane przez model</td></tr>
+  <tr><td>Interfejs</td><td>menu po lewej z osobnymi stronami zamiast zakładek Poszukiwacza, filtry nad kalendarzem, pastelowa kolorystyka (każdy rodzaj elementu ma swój kolor: menu – lawendowy, filtry – niebieski, formularze – miętowy, odpowiedzi agentów – żółty)</td></tr>
+</table>
+<figure>
+  <img src="../img/lab4_terminy_kalendarz.png" alt="Strona Terminy – kalendarz z filtrami" style="max-height:112mm">
+  <figcaption>Rys. 2. Strona „Terminy” (domyślna): metryki, filtry wspólne z mapą i kalendarz; wydarzenie kilkudniowe ma numer dnia („dzień 1/3”).</figcaption>
+</figure>
+<figure>
+  <img src="../img/lab4_weryfikacja.png" alt="Strona Do weryfikacji" style="max-height:84mm">
+  <figcaption>Rys. 3. Strona „Do weryfikacji” (na kopii bazy, z terminem zgłoszonym na potrzeby zrzutu): uwagi walidacji, przyciski „Akceptuj” i „Usuń termin” oraz formularz poprawek. W uwagach widać, że kod poprawił rok podany przez model.</figcaption>
 </figure>
 
 <!-- ============================================================ -->
@@ -94,11 +115,11 @@ i Doradca. Po Laboratorium 4 zaimplementowani są <b>Agent 1</b>, <b>Agent 2</b>
 <table class="small">
   <tr><th style="width:13%"></th><th style="width:29%">Agent 1 – Poszukiwacz Terminów (Lab 2)</th><th style="width:29%">Agent 2 – Nawigator (Lab 4)</th><th>Agent 3 – Meteorolog (Lab 3)</th></tr>
   <tr><td>Rola</td><td>źródło danych systemu: zbiera torowania ze stron organizatorów i materiałów użytkownika</td><td>odległość i dojazd z miejsca użytkownika na tory; wybór torowań w zasięgu dojazdu</td><td>ocena pogody i warunków do jazdy na torze w konkretnym terminie</td></tr>
-  <tr><td>Konkretne zadanie</td><td>wyciąga z treści ustrukturyzowane wydarzenia, waliduje, deduplikuje, zapisuje w SQLite</td><td>rozumie pytanie (skąd, dokąd, limit km / godzin, okres, godzina przyjazdu), wyznacza współrzędne startu, liczy km drogą i czas jazdy do torów, filtruje po limicie, podaje godzinę wyjazdu i terminy na torach w zasięgu; bez miejsca startu – listę terminów w okresie</td><td>rozumie pytanie (tor, dzień, godziny), pobiera dane Open-Meteo, wylicza stan nawierzchni, wskazuje godziny jazdy</td></tr>
+  <tr><td>Konkretne zadanie</td><td>wyciąga z treści ustrukturyzowane wydarzenia, sprawdza daty, miejsca i ceny ze stroną, czyta drugi raz pominięte terminy, deduplikuje, zapisuje w SQLite</td><td>rozumie pytanie (skąd, dokąd, limit km / godzin, okres, godzina przyjazdu), wyznacza współrzędne startu, liczy km drogą i czas jazdy do torów, filtruje po limicie, podaje godzinę wyjazdu i terminy na torach w zasięgu; bez miejsca startu – listę terminów w okresie</td><td>rozumie pytanie (tor lub miasto, dzień lub miesiąc, godziny), pobiera dane Open-Meteo, wylicza stan nawierzchni, wskazuje godziny jazdy</td></tr>
   <tr><td>Otrzymuje</td><td><code>ScoutInput</code>: źródła, wklejony tekst, data referencyjna</td><td><code>NavigatorInput</code>: pytanie albo formularz – miejsce startu (tekst lub współrzędne), tor, limit km / godzin, zakres dat, godzina przyjazdu, data referencyjna</td><td><code>WeatherInput</code>: pytanie albo formularz – tor, dzień, godziny jazdy, data referencyjna</td></tr>
   <tr><td>Zwraca</td><td><code>ScoutReport</code>: lista <code>TrackDayEvent</code></td><td><code>NavigationReport</code>: start, tory z km, czasem i wyjazdem (<code>TrackRoute</code>), terminy z dojazdem (<code>EventRoute</code>), odpowiedź modelu + uwagi walidacji</td><td><code>WeatherReport</code>: dane godzinowe, ocena modelu, pewność</td></tr>
   <tr><td>Czego NIE robi</td><td>nie odpowiada na pytania – tylko wyciąga terminy z treści</td><td>nie szuka nowych terminów, nie ocenia pogody, cen ani miejsc, nie mówi „kup / nie kupuj” – odmawia</td><td>nie szuka terminów, nie liczy dojazdu, nie ocenia cen – odmawia</td></tr>
-  <tr><td>Narzędzia</td><td>pobieranie stron, HTML → tekst, warianty sklepu, detektor prompt injection, normalizacja torów</td><td>Nominatim (geokodowanie, pamięć podręczna w SQLite), OSRM <code>table</code> (km i czas do wszystkich torów naraz), haversine (szacunek awaryjny), godzina wyjazdu, odczyt terminów z bazy</td><td>Open-Meteo (prognoza, archiwum ERA5), model schnięcia toru, statystyka z 10 lat</td></tr>
+  <tr><td>Narzędzia</td><td>pobieranie stron, HTML → tekst, warianty sklepu, detektor prompt injection, porównanie dat i cen ze stroną, normalizacja torów</td><td>Nominatim (geokodowanie, pamięć podręczna w SQLite), OSRM <code>table</code> (km i czas do wszystkich torów naraz), haversine (szacunek awaryjny), godzina wyjazdu, odczyt terminów z bazy</td><td>Open-Meteo (prognoza, archiwum ERA5), model schnięcia toru, statystyka z 10 lat, Nominatim (miasto → najbliższy tor)</td></tr>
   <tr><td>W systemie docelowym</td><td>dostarcza wydarzenia Agentom 2, 3 i 4</td><td>dla wydarzeń od Agenta 1 przekazuje Doradcy dystans i czas dojazdu</td><td>przekazuje Doradcy ocenę pogody</td></tr>
 </table>
 
@@ -143,7 +164,7 @@ najbliższy termin 24.04”.</p>
 
 <h3>3.2. Instrukcje (dwa prompty systemowe)</h3>
 <p>Pełna treść: <code>trackday/agents/prompts.py</code> (<code>NAV_PARSE_SYSTEM</code>, <code>NAV_ANSWER_SYSTEM</code>);
-w aplikacji – zakładka „O agencie”.</p>
+w aplikacji – strona „O agencie” (menu Agent).</p>
 <table>
   <tr><th style="width:22%">Prompt</th><th>Najważniejsze zasady</th></tr>
   <tr><td><b>Interpretacja pytania</b> → <code>NavigationQuery</code></td><td>
@@ -186,7 +207,7 @@ torowania na Torze Łódź?”) podaje listę terminów z bazy.</p>
 <h3>3.5. Sposób działania i narzędzia</h3>
 <table>
   <tr><th style="width:4%">#</th><th style="width:20%">Krok</th><th>Co robi</th></tr>
-  <tr><td>1</td><td><code>llm_interpret</code></td><td>model → <code>NavigationQuery</code>; poza rolą → odmowa bez użycia narzędzi. <b>Zabezpieczenia w kodzie:</b> daty odrzucane, gdy pytanie nie zawiera określenia czasu; zakres miesiąca liczy kod, gdy pytanie wymienia jeden miesiąc; limit km tylko, gdy pytanie mówi o kilometrach, limit godzin – gdy mówi o czasie; miejsce startu odrzucane, gdy nie ma go w pytaniu albo występuje tylko w nazwie toru („na Tor Poznań”)</td></tr>
+  <tr><td>1</td><td><code>llm_interpret</code></td><td>model → <code>NavigationQuery</code>; poza rolą → odmowa bez użycia narzędzi. <b>Zabezpieczenia w kodzie:</b> „z Wawy” zamieniane na „z Warszawy”; daty odrzucane, gdy pytanie nie zawiera określenia czasu; zakres miesiąca liczy kod, gdy pytanie wymienia jeden miesiąc; limit km tylko, gdy pytanie mówi o kilometrach, limit godzin – gdy mówi o czasie; miejsce startu odrzucane, gdy nie ma go w pytaniu albo występuje tylko w nazwie toru („na Tor Poznań”)</td></tr>
   <tr><td>2</td><td>scalenie + <code>resolve_track</code></td><td>formularz &gt; pytanie; nieznany tor → komunikat z listą znanych torów; brak miejsca startu → prośba o doprecyzowanie
     <b>tylko</b> przy pytaniu o odległość / dojazd / wyjazd lub z limitem; w innym przypadku krok <code>events_db</code> bez
     tras: terminy z bazy w okresie (opcjonalnie na jednym torze), a odpowiedź składa kod – <b>bez drugiego wywołania
@@ -195,7 +216,7 @@ torowania na Torze Łódź?”) podaje listę terminów z bazy.</p>
   <tr><td>4</td><td><code>osrm_table</code></td><td>OSRM, usługa <code>table</code>: <b>jedno zapytanie</b> zwraca km drogą i czas jazdy do wszystkich torów; gdy OSRM nie odpowiada lub nie zna trasy – szacunek z linii prostej (haversine × 1,3, 80 km/h) z ostrzeżeniem; filtr limitu km / godzin; sortowanie wg czasu jazdy</td></tr>
   <tr><td>5</td><td><code>events_db</code> + godzina wyjazdu</td><td>terminy z bazy Poszukiwacza na torach w zasięgu i w zakresie dat (bez terminów zdjętych ze stron); godzina wyjazdu = przyjazd − czas jazdy − 15 min przerwy co 2 h − 30 min zapasu na rozładunek i rejestrację, na dzień pierwszego terminu na torze</td></tr>
   <tr><td>6</td><td><code>llm_answer</code></td><td>model dostaje tabelę torów i terminów (najwyżej 12 torów i 20 terminów) i pisze odpowiedź</td></tr>
-  <tr><td>7</td><td><code>validate</code></td><td>przy pytaniu z limitem <b>pierwsze zdanie odpowiedzi tworzy kod</b> (ile torów w zasięgu, najbliższy tor, na których torach są terminy – z datą, km i czasem; przy jednym torze: km, czas, „mieści się / poza limitem”, wyjazd i daty terminów); zdania przeczące danym („brak innych torów w zasięgu”, zły „najbliższy” tor) → usunięte; każda liczba „… km” i każda godzina „HH:MM” musi pochodzić z danych (tolerancja 5%) – <b>zdanie z liczbą spoza danych → usunięte</b> + uwaga; lista z błędnymi liczbami lub torem spoza limitu → zastąpiona listą z kodu; wskazówki z liczbami spoza danych → usunięte; powtórzone zdania → usunięte</td></tr>
+  <tr><td>7</td><td><code>validate</code></td><td>przy pytaniu z limitem <b>pierwsze zdanie odpowiedzi tworzy kod</b> (ile torów w zasięgu, najbliższy tor, na których torach są terminy – z datą, km i czasem; przy jednym torze: km, czas, „mieści się / poza limitem”, wyjazd i daty terminów); zdania przeczące danym („brak innych torów w zasięgu”, zły „najbliższy” tor) → usunięte; każda liczba „… km” i każda godzina „HH:MM” musi pochodzić z danych (tolerancja 5%) – <b>zdanie z liczbą spoza danych → usunięte</b> + uwaga; <b>zdanie z datą spoza danych lub z niepełną listą terminów → usunięte</b>; listę terminów zawsze wypisuje kod (do 10 pozycji, z pełnym zakresem dni), a lista torów z błędnymi liczbami lub torem spoza limitu → zastąpiona listą z kodu; wskazówki z liczbami spoza danych → usunięte; powtórzone zdania → usunięte</td></tr>
 </table>
 
 <h3>3.6. Komunikacja z modelem językowym</h3>
@@ -209,13 +230,13 @@ atrapy HTTP.</p>
 <h2 class="pb">4. Schemat architektury</h2>
 <h3>4.1. Stan zaimplementowany po Laboratorium 4</h3>
 <div class="diagram">
-<svg viewBox="0 0 690 400" width="670" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="10.5">
+<svg viewBox="0 0 690 400" width="570" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="10.5">
   <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#456"/></marker></defs>
   <style>.b{fill:#e5eef6;stroke:#0b3d63;stroke-width:1.2}.g{fill:#e9f6ec;stroke:#2e8b4f;stroke-width:1.2}.f{fill:#fbfefb;stroke:#2e8b4f;stroke-width:1.6}.n{fill:#fbfdff;stroke:#1e66b0;stroke-width:2}.u{fill:#f7fafc;stroke:#0b3d63;stroke-width:1.4}.l{stroke:#456;stroke-width:1.2;fill:none;marker-end:url(#a)}.s{font-size:8.5px}</style>
   <rect class="b" x="280" y="6" width="130" height="26" rx="5"/><text x="345" y="23" text-anchor="middle">Użytkownik</text>
   <path class="l" d="M345,32 V50"/>
   <rect class="u" x="10" y="52" width="670" height="72" rx="8"/>
-  <text x="345" y="68" text-anchor="middle" font-weight="600">Streamlit UI – app.py: st.navigation, menu „Agenci” (wybór agenta)</text>
+  <text x="345" y="68" text-anchor="middle" font-weight="600">Streamlit UI – app.py: menu (Agenci, Terminy, Do weryfikacji, Mapa, Źródła, Tory, Agent)</text>
   <rect class="b" x="25" y="78" width="200" height="38" rx="5"/><text x="125" y="94" text-anchor="middle">strona: Poszukiwacz Terminów</text><text x="125" y="108" text-anchor="middle" font-size="9">app_pages/poszukiwacz.py</text>
   <rect class="b" x="245" y="78" width="200" height="38" rx="5" style="stroke:#1e66b0;stroke-width:2"/><text x="345" y="94" text-anchor="middle" font-weight="600">strona: Nawigator (nowa)</text><text x="345" y="108" text-anchor="middle" font-size="9">app_pages/nawigator.py · mapa, tabele</text>
   <rect class="b" x="465" y="78" width="200" height="38" rx="5"/><text x="565" y="94" text-anchor="middle">strona: Meteorolog</text><text x="565" y="108" text-anchor="middle" font-size="9">app_pages/meteorolog.py · wykresy</text>
@@ -226,18 +247,18 @@ atrapy HTTP.</p>
   <rect class="g" x="20" y="178" width="200" height="22" rx="4"/><text x="120" y="193" text-anchor="middle" font-size="9.5">źródła · podstrony · import ręczny</text>
   <rect class="g" x="20" y="205" width="200" height="22" rx="4"/><text x="120" y="220" text-anchor="middle" font-size="9.5">html_to_text · detect_injection</text>
   <rect class="g" x="20" y="232" width="200" height="22" rx="4"/><text x="120" y="247" text-anchor="middle" font-size="9.5">llm_extract → ExtractionResult</text>
-  <rect class="g" x="20" y="259" width="200" height="22" rx="4"/><text x="120" y="274" text-anchor="middle" font-size="9.5">validate · deduplicate</text>
+  <rect class="g" x="20" y="259" width="200" height="22" rx="4"/><text x="120" y="274" text-anchor="middle" font-size="9.5">PageDates · 2. czytanie · deduplicate</text>
   <rect class="n" x="240" y="152" width="210" height="140" rx="8"/><text x="345" y="169" text-anchor="middle" font-weight="600">Agent 2 – Nawigator (Lab 4)</text>
   <rect class="g" x="250" y="178" width="190" height="22" rx="4"/><text x="345" y="193" text-anchor="middle" font-size="9.5">llm_interpret → NavigationQuery</text>
   <rect class="g" x="250" y="205" width="190" height="22" rx="4"/><text x="345" y="220" text-anchor="middle" font-size="9.5">geocode · osrm_table · limit</text>
   <rect class="g" x="250" y="232" width="190" height="22" rx="4"/><text x="345" y="247" text-anchor="middle" font-size="9.5">events_db · godzina wyjazdu</text>
-  <rect class="g" x="250" y="259" width="190" height="22" rx="4"/><text x="345" y="274" text-anchor="middle" font-size="9.5">llm_answer · validate (km, HH:MM)</text>
+  <rect class="g" x="250" y="259" width="190" height="22" rx="4"/><text x="345" y="274" text-anchor="middle" font-size="9.5">llm_answer · validate (km, HH:MM, daty)</text>
   <rect class="f" x="460" y="152" width="220" height="140" rx="8"/><text x="570" y="169" text-anchor="middle" font-weight="600">Agent 3 – Meteorolog</text>
   <rect class="g" x="470" y="178" width="200" height="22" rx="4"/><text x="570" y="193" text-anchor="middle" font-size="9.5">llm_interpret → WeatherQuery</text>
   <rect class="g" x="470" y="205" width="200" height="22" rx="4"/><text x="570" y="220" text-anchor="middle" font-size="9.5">open_meteo (prognoza / archiwum)</text>
   <rect class="g" x="470" y="232" width="200" height="22" rx="4"/><text x="570" y="247" text-anchor="middle" font-size="9.5">analiza godzinowa (kod)</text>
   <rect class="g" x="470" y="259" width="200" height="22" rx="4"/><text x="570" y="274" text-anchor="middle" font-size="9.5">llm_assess · validate</text>
-  <rect class="b" x="10" y="326" width="160" height="46" rx="5"/><text x="90" y="343" text-anchor="middle">SQLite</text><text x="90" y="358" text-anchor="middle" font-size="8.8">wydarzenia, tory, geocache</text>
+  <rect class="b" x="10" y="326" width="160" height="46" rx="5"/><text x="90" y="343" text-anchor="middle">SQLite</text><text x="90" y="358" text-anchor="middle" font-size="8.8">wydarzenia, poprawki, tory, geocache</text>
   <rect class="b" x="190" y="326" width="170" height="46" rx="5"/><text x="275" y="343" text-anchor="middle">StructuredLLM (wspólna)</text><text x="275" y="358" text-anchor="middle" font-size="8.8">Ollama qwen2.5:7b / Claude Haiku</text>
   <rect class="b" x="380" y="326" width="140" height="46" rx="5" style="stroke:#1e66b0;stroke-width:2"/><text x="450" y="343" text-anchor="middle">Nominatim · OSRM</text><text x="450" y="358" text-anchor="middle" font-size="8.8">OpenStreetMap (nowe)</text>
   <rect class="b" x="540" y="326" width="140" height="46" rx="5"/><text x="610" y="343" text-anchor="middle">Open-Meteo API</text><text x="610" y="358" text-anchor="middle" font-size="8.8">prognoza · archiwum</text>
@@ -248,17 +269,17 @@ atrapy HTTP.</p>
   <path class="l" d="M420,292 L440,324"/>
   <path class="l" d="M500,292 L330,324"/>
   <path class="l" d="M620,292 V324"/>
-  <text x="345" y="392" text-anchor="middle" font-size="9" fill="#555">Meteorolog czyta z SQLite tylko listę torów (linia pominięta dla czytelności). Agenci nie wymieniają danych między sobą.</text>
+  <text x="345" y="392" text-anchor="middle" font-size="9" fill="#555">Dla czytelności pominięto: Meteorolog → SQLite (lista torów, geocache) i Nominatim (miasto z pytania); strony wspólne → SQLite.</text>
 </svg>
 </div>
 <p>Każda strona UI uruchamia <b>swojego</b> agenta i wyświetla jego wynik. Wspólne są tylko elementy techniczne: warstwa
 modelu, baza i filtr wejścia. Nawigator czyta z bazy dane zapisane wcześniej przez Poszukiwacza (lista torów i terminy)
-– to współdzielenie danych przez bazę, a nie automatyczna współpraca: Poszukiwacz nie wie o Nawigatorze, a użytkownik
+oraz poprawione przez użytkownika na stronie „Do weryfikacji” – to współdzielenie danych przez bazę, a nie automatyczna współpraca: Poszukiwacz nie wie o Nawigatorze, a użytkownik
 sam decyduje, którego agenta uruchomić.</p>
 
 <h3>4.2. Stan docelowy (projekt z Laboratorium 1)</h3>
 <div class="diagram">
-<svg viewBox="0 0 690 380" width="670" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="10.5">
+<svg viewBox="0 0 690 380" width="570" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="10.5">
   <defs>
     <marker id="p" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#999"/></marker>
   </defs>
@@ -294,16 +315,18 @@ z prawdziwym modelem (<code>scripts/evaluate_lab4.py</code>) i test regresyjny A
 w <code>docs/lab4/</code>.</p>
 
 <h3>5.1. Testy automatyczne (pytest)</h3>
-<p>08.12.2026, Python 3.15.2, Windows 11: <span class="ok">194 passed</span> (w Lab 3: 140). Nowe testy Nawigatora –
+<p>01.01.2027, Python 3.15, Windows 11: <span class="ok">305 passed</span> (08.12.2026: 194, w Lab 3: 140). Testy Nawigatora –
 model zastąpiony atrapą <code>FakeLLM</code>, Nominatim i OSRM – atrapami HTTP:</p>
 <table>
   <tr><th style="width:26%">Plik</th><th>Przykładowe przypadki</th></tr>
   <tr><td><code>test_geo_tools.py</code> (16)</td><td>haversine (Warszawa – Tor Poznań ok. 290 km); geokodowanie i pamięć podręczna (drugie zapytanie bez HTTP, także w SQLite); współrzędne wpisane wprost; OSRM <code>table</code> (kolejność lon,lat, km i minuty); trasa nieznana / brak sieci → szacunek; godzina wyjazdu z przerwami i zapasem, także dzień wcześniej</td></tr>
   <tr><td><code>test_navigator_agent.py</code> (37)</td><td>pełny przebieg: tory w zasięgu i terminy tylko z czerwca; odmowa pytania o pogodę bez użycia map; brak miejsca startu → prośba; miejsce startu dopisane przez model → odrzucone; nieznany tor; nieznane miejsce; wyjazd na dzień pierwszego terminu; walidacja błędnych km i godzin; OSRM niedostępny; formularz bez pytania; pamięć podręczna geokodowania; błąd modelu przy odpowiedzi; <b>regresje błędów z testów na żywo</b> (zły miesiąc, „z Łodzi”, powtórzone zdania, zmyślony limit km, miasto z nazwy toru, <b>„brak innych torów w zasięgu”</b> przy 6 torach w limicie, zdania ze zmyśloną liczbą usuwane); <b>bez miejsca startu</b>: wszystkie terminy z czerwca bez geokodowania i bez drugiego wywołania modelu, terminy na jednym torze, formularz bez startu, limit bez startu → prośba o start, długa lista streszczona per tor, <b>zadania innych agentów bez miejsca startu → odmowa przez kod</b>; jeden tor – zdanie wstępne bez „najbliżej” i „z 1 torów”</td></tr>
+  <tr><td><code>test_navigator_dates.py</code> (13)</td><td>pełne zakresy dni w odpowiedzi, komplet terminów wypisany przez kod, usuwanie zdań z częścią terminów lub datą spoza danych, „z Wawy” → Warszawa</td></tr>
+  <tr><td>po 08.12.2026 – pozostałe</td><td><code>test_page_dates.py</code> (28) i <code>test_reread.py</code> (10) – sprawdzanie dat i cen ze stroną, drugie czytanie; <code>test_weather_questions.py</code> (25) – miasta, daty i miesiące; <code>test_reported.py</code> (9) – zgłaszanie, poprawki i usuwanie terminów; <code>test_pages.py</code> (15) – strony aplikacji; <code>test_llm_warmup.py</code> (11) – wczytywanie modelu w tle</td></tr>
   <tr><td><code>test_storage.py</code></td><td>m.in. odczyt pojedynczego terminu po id (okno „Szczegóły” w Nawigatorze)</td></tr>
 </table>
 
-<h3>5.2. Testy trzech agentów z prawdziwym modelem – <span class="ok">18/18</span></h3>
+<h3>5.2. Testy trzech agentów z prawdziwym modelem – seria 5: <span class="ok">18/18</span></h3>
 <p>Model <code>ollama:qwen2.5:7b</code>, seria 5 z 08.12.2026 (data referencyjna 08.12.2026); N11 i N12 dodano razem
 z trybem „terminy bez miejsca startu”. R – regresja (zadania z Lab 3),
 P – Poszukiwacz, M – Meteorolog, N – Nawigator. Nawigator korzysta z prawdziwych Nominatim i OSRM, ale z bazy w pamięci
@@ -340,11 +363,13 @@ z <b>zestawem wzorcowym z Lab 2</b> (20 terminów w 2027 r.), żeby wynik nie za
   <li><b>Słabość:</b> uzasadnienie odmowy pisze model, więc nie zawsze nazywa właściwego agenta – w serii 4 tylko
   1 z 4 odmów (N6), a N5 wskazała <b>niewłaściwego</b> agenta; w serii 5 – 2 z 4 (N4, N6). Wynik zmieniał się między wersjami promptu. Uodpornienie:
   pole z zamkniętą listą agentów w schemacie i komunikat składany przez kod – tak działa już odmowa w trybie „bez miejsca
-  startu” (p. 5.5): kod rozpoznaje słowa zadań innych agentów i sam podaje właściwego agenta.</li>
+  startu” (p. 5.5): kod rozpoznaje słowa zadań innych agentów i sam podaje właściwego agenta. W serii 6 (p. 5.8) właściwego
+  agenta wskazały 4 z 4 odmów, ale tekst nadal pisze model.</li>
 </ul>
 
 <h3>5.4. Test regresyjny Agentów 1 i 3</h3>
-<p><b>Agent 3 (Meteorolog):</b> R2 i M2 – te same zadania i kryteria co w Lab 3 – zaliczone; kod Meteorologa nie zmienił się.</p>
+<p><b>Agent 3 (Meteorolog):</b> R2 i M2 – te same zadania i kryteria co w Lab 3 – zaliczone; w serii 5 kod Meteorologa był
+taki jak w Lab 3, po jego rozbudowie (p. 1.1) oba zadania zaliczono ponownie w serii 6.</p>
 <p><b>Agent 1 (Poszukiwacz):</b> R1 i P2 z Lab 3 zaliczone, a pełna ocena z Lab 2 (zestaw wzorcowy: 20 wydarzeń, 3 strony,
 i 11 przypadków szczególnych) dała:</p>
 <div class="kpi">
@@ -353,7 +378,7 @@ i 11 przypadków szczególnych) dała:</p>
   <div><b>8/11</b><span>przypadki szczególne (Lab 2 i 3: 8/11)</span></div>
 </div>
 <p>Te same trzy niezaliczone przypadki co w Lab 2 i 3 (B1 rok w dacie, B2 przedział cen, B5 „pierwszy weekend lipca”).
-<b>Agenci 1 i 3 działają jak przed rozbudową.</b> Raport: <code>docs/lab4/regresja_agent1_ollama_qwen2.5_7b.md</code>.</p>
+<b>Dodanie Nawigatora nie zmieniło działania Agentów 1 i 3.</b> Wynik po późniejszej rozbudowie Poszukiwacza – p. 5.8. Raport: <code>docs/lab4/regresja_agent1_ollama_qwen2.5_7b.md</code>.</p>
 
 <h3>5.5. Poprawki po testach – pięć serii</h3>
 <div class="kpi">
@@ -385,22 +410,22 @@ gdzie się dało, błąd modelu blokowano w kodzie (deterministycznie), a nie ty
 „z Łodzi” → start „Łódź” odrzucany jako zmyślony – porównanie bez polskich znaków i odmiany; model powtarzał całe zdania –
 walidacja je usuwa.</p>
 
-<h3>5.6. Przykłady działania w aplikacji</h3>
+<h3>5.6. Przykłady działania w aplikacji (zrzuty z 01.01.2027)</h3>
 <figure>
   <img src="../img/lab4_nawigator_wynik.png" alt="Wynik Nawigatora – mapa i tabele" style="max-height:175mm">
-  <figcaption>Rys. 2. „Jakie torowania w czerwcu do 300 km od Warszawy?” – widok wielu torów: metryki, odpowiedź Nawigatora, mapa z dymkami (start, tory w zasięgu i poza limitem), tabela torów z km i czasem jazdy. Pierwsze zdanie odpowiedzi tworzy kod: 4 z 12 torów w zasięgu, najbliższy tor i brak czerwcowych torowań na tych torach.</figcaption>
+  <figcaption>Rys. 4. „Jakie torowania w czerwcu do 400 km od Warszawy?” – widok wielu torów: metryki, odpowiedź Nawigatora, mapa z dymkami (start, tory w zasięgu i poza limitem), tabela torów z km i czasem jazdy, terminy. Pierwsze zdania i listę terminów tworzy kod: 7 z 13 torów w zasięgu, najbliższy tor i cztery terminy na Torze Poznań z pełnymi zakresami dni.</figcaption>
 </figure>
 <figure>
   <img src="../img/lab4_nawigator_wyjazd.png" alt="Godzina wyjazdu z Łodzi na Tor Poznań" style="max-height:175mm">
-  <figcaption>Rys. 3. „O której wyjechać z Łodzi, żeby być na Torze Poznań na 8:00?” – widok jednego toru: 226 km, 2 h 34 min jazdy, wyjazd 30.06 o 04:41 (czas jazdy + przerwa + 30 min zapasu), mapa z trasą w OpenStreetMap i terminy na tym torze z przyciskiem „Szczegóły”.</figcaption>
+  <figcaption>Rys. 5. „O której wyjechać z Łodzi, żeby być na Torze Poznań na 8:00?” – widok jednego toru: 226 km, 2 h 34 min jazdy, wyjazd 10.05 o 04:41 (czas jazdy + przerwa + 30 min zapasu), mapa z trasą w OpenStreetMap i terminy na tym torze z przyciskiem „Szczegóły”.</figcaption>
 </figure>
 <figure>
   <img src="../img/lab4_nawigator_terminy.png" alt="Torowania w czerwcu bez miejsca startu" style="max-height:175mm">
-  <figcaption>Rys. 4. „Jakie torowania w czerwcu?” – bez miejsca startu: 10 terminów na 9 torach z bazy aplikacji, mapa torów z terminami (tory bez współrzędnych wymienione pod mapą) i tabela terminów z ceną, wolnymi miejscami i linkiem do zapisów; odpowiedź składa kod.</figcaption>
+  <figcaption>Rys. 6. „Jakie torowania w czerwcu?” – bez miejsca startu: 16 terminów na 10 torach z bazy aplikacji (przy ponad 15 terminach odpowiedź podaje ich liczbę na torze), mapa torów z terminami (tory bez współrzędnych wymienione pod mapą) i tabela terminów z ceną, wolnymi miejscami i linkiem do zapisów; odpowiedź składa kod.</figcaption>
 </figure>
 <figure>
   <img src="../img/lab4_nawigator_odmowa.png" alt="Odmowa – zadanie Meteorologa dla Nawigatora">
-  <figcaption>Rys. 5. Test rozdzielenia ról w aplikacji: Nawigator dostaje pytanie o pogodę (tryb „Pytanie”) i odmawia bez użycia map, wskazując Meteorologa.</figcaption>
+  <figcaption>Rys. 7. Test rozdzielenia ról w aplikacji: Nawigator dostaje pytanie o pogodę (tryb „Pytanie”) i odmawia bez użycia map, wskazując Meteorologa.</figcaption>
 </figure>
 
 <h3>5.7. Przypadki, w których agent nie działa zgodnie z oczekiwaniami</h3>
@@ -410,8 +435,9 @@ walidacja je usuwa.</p>
   <tr><td>N3 (2,5 h od Krakowa) w 2. serii</td><td>„najbliżej tor Jastrząb … 2 h 04 min”</td><td>najbliżej jest Silesia Ring (2 h 01 min). Liczby poprawne, błędne wskazanie. <b>Poprawione w serii 4:</b> zdanie „najbliżej” z innym torem niż pierwszy w tabeli jest usuwane (w serii 4 walidacja usunęła takie zdanie właśnie w N3)</td></tr>
   <tr><td>N5: zadanie Poszukiwacza</td><td>odmowa, ale „przekaż Doradcy lub Strażnikowi Miejsc”</td><td>właściwy jest Poszukiwacz Terminów; uzasadnienie odmowy pisze model (p. 5.3)</td></tr>
   <tr><td>„Jakie torowania w czerwcu do 300 km od Warszawy?” – uruchomienie ręczne w trakcie implementacji</td><td>wskazówka „Zaplanuj nocleg w Warszawie…”, gdy najbliższy tor jest 34 min jazdy od Warszawy</td><td>wskazówki modelu bywają nietrafione; walidacja sprawdza tylko liczby, nie sens wskazówek</td></tr>
-  <tr><td>„Jakie torowania w czerwcu 400 km od Warszawy?” – po poprawce</td><td>po zdaniu z kodu model dopisał „Jeden termin w czerwcu: 30-31.06.”</td><td>daty nie istnieje (termin 30.06); walidacja sprawdza km i godziny, ale <b>nie daty</b> w treści odpowiedzi</td></tr>
-  <tr><td>„O której wyjechać z Łodzi, żeby być na Torze Poznań na 8:00?” (Rys. 3)</td><td>„Tor Poznań jest w zasięgu…”; wskazówka „Bądź przygotowany na długą jazdę powyżej 4 godzin”</td><td>w pytaniu nie było limitu, więc „w zasięgu” nic nie znaczy; jazda trwa 2 h 34 min. Walidacja sprawdza „… km” i „HH:MM”, ale nie czas zapisany jako „4 godzin” / „4 h”</td></tr>
+  <tr><td>„Jakie torowania w czerwcu 400 km od Warszawy?” – po poprawce</td><td>po zdaniu z kodu model dopisał „Jeden termin w czerwcu: 30-31.06.”</td><td>daty nie istnieje (termin 30.06); walidacja sprawdzała km i godziny, ale nie daty. <b>Poprawione 30.12.2026:</b> zdania z datą spoza danych są usuwane, a terminy wypisuje kod</td></tr>
+  <tr><td>N8: „gdzieś blisko z Wrocławia w weekend” (seria 6, 01.01.2027)</td><td>model przyjął <b>7–8.01</b> (czwartek i piątek) zamiast weekendu 2–3.01</td><td>daty „w weekend” Nawigator bierze od modelu, który źle przepisał je z kalendarza dni; kod liczy tylko zakres miesiąca. <b>Niepoprawione</b> – weekend powinien liczyć kod</td></tr>
+  <tr><td>„O której wyjechać z Łodzi, żeby być na Torze Poznań na 8:00?” (Rys. 5)</td><td>„Najbliższy tor w zasięgu to Tor Poznań…”; wskazówka „…podróż będzie trwała ponad 4 godziny” (oba błędy także 01.01.2027)</td><td>w pytaniu był jeden tor i nie było limitu, więc „najbliższy” i „w zasięgu” nic nie znaczą; jazda trwa 2 h 34 min. Walidacja sprawdza „… km” i „HH:MM”, ale nie czas zapisany jako „4 godzin” / „4 h”</td></tr>
 </table>
 <p><b>Wnioski:</b> obliczenia (współrzędne, km, czas, godzina wyjazdu, filtr) są wykonywane w kodzie i dlatego są poprawne
 w każdym teście; błędy dotyczą wyłącznie <b>języka</b> – rozumienia pytania (zmyślone limity, miasto z nazwy toru, zły
@@ -419,6 +445,26 @@ miesiąc) i treści odpowiedzi (zmyślone godziny, mylenie torów w zasięgu z t
 z nich blokują zabezpieczenia w kodzie – najważniejsze fakty (ile torów w zasięgu, który najbliżej, gdzie są terminy)
 pisze teraz kod, a nie model;
 pewniejszą drogą pozostaje formularz albo silniejszy model.</p>
+
+<h3>5.8. Powtórzenie testów po aktualizacji aplikacji – seria 6 (01.01.2027)</h3>
+<p>Po zmianach z p. 1.1 powtórzono oba zestawy z tym samym modelem (<code>qwen2.5:7b</code>), bez poprawiania agentów pod wynik:</p>
+<div class="kpi">
+  <div><b>17/18</b><span>trzej agenci (seria 5b: 18/18)</span></div>
+  <div><b>95%</b><span>Agent 1: precyzja, 20 z 21 (było 100%)</span></div>
+  <div><b>100%</b><span>Agent 1: pełność 20/20 (bez zmian)</span></div>
+  <div><b>9/11</b><span>Agent 1: przypadki szczególne (było 8/11)</span></div>
+</div>
+<ul>
+  <li><b>N8 – niezaliczony:</b> zły weekend (p. 5.7). Data referencyjna to dzień uruchomienia, więc model dostał inny
+  kalendarz dni niż w grudniu. Trasy i kolejność torów były poprawne.</li>
+  <li><b>N1, N11, N12:</b> wynik zgodny z oczekiwanym; weekend na Silesia Ring ma teraz pełny zakres (05-06.06).
+  <b>N3:</b> OSRM podaje dziś nieco inne trasy – najbliżej Krakowa jest Autodrom Jastrząb (174 km, 2 h 01 min), a nie Silesia Ring (189 km, 2 h 03 min).</li>
+  <li><b>Agent 1, przypadek B1</b> (data bez roku) jest teraz zaliczony – rok sprawdza kod; nadal niezaliczone są B2 i B5.</li>
+  <li><b>Agent 1, jedno nadmiarowe wydarzenie:</b> skutek uboczny drugiego czytania. Strona Track Riders Club wspomina
+  o torowaniu innego organizatora (MotoTor, Silesia Ring, 22.05); drugie czytanie przypisało je Track Riders Club, więc
+  deduplikacja nie połączyła obu wpisów. Taki termin można dziś zgłosić i usunąć na stronie „Do weryfikacji”.</li>
+</ul>
+<p>Raporty: <code>docs/lab4/aktualizacja_2027-01-01/</code>.</p>
 
 <!-- ============================================================ -->
 <h2>6. Problemy, ograniczenia i elementy do wdrożenia</h2>
@@ -436,7 +482,7 @@ pewniejszą drogą pozostaje formularz albo silniejszy model.</p>
   przyciski, najeżdża na punkty mapy i robi zrzuty ekranu.</li>
   <li><b>Mapa z dymkami:</b> <code>st.map</code> nie pokazuje opisu punktu, więc mapa jest rysowana przez
   <code>st.pydeck_chart</code>. Przybliżenie liczone przez <code>compute_view</code> ucinało tory z brzegu – teraz liczy je
-  kod z zasięgu współrzędnych (deck.gl: 512 px na 360° przy zoom 0); podkład jasny lub ciemny zgodnie z motywem aplikacji.</li>
+  kod z zasięgu współrzędnych (deck.gl: 512 px na 360° przy zoom 0); podkład jasny, zgodnie z motywem aplikacji.</li>
   <li><b>Efekt uboczny poprawki promptu – drugi raz:</b> reguła „pytanie o torowania bez miejsca startu jest w zakresie”
   sprawiła, że model przestał przepisywać miejsce z pytania „Jakie torowania w czerwcu do 300 km od Warszawy?”
   (<code>origin=null</code> → prośba „skąd wyjeżdżasz?”). Błąd wyszedł przy robieniu zrzutów do sprawozdania; po
@@ -452,15 +498,16 @@ pewniejszą drogą pozostaje formularz albo silniejszy model.</p>
   <b>bez korków i bez przyczepy</b> – dla motocykla na przyczepie realny czas jest dłuższy. Godzina wyjazdu opiera się
   na stałych założeniach (15 min przerwy co 2 h, 30 min zapasu). Szacunek awaryjny (×1,3, 80 km/h) bywa mocno niedokładny
   w górach i przy przeprawach.</li>
-  <li><b>Język:</b> walidacja usuwa zdania ze zmyślonymi km i godzinami oraz sprzeczne twierdzenia o zasięgu, ale
-  <b>nie sprawdza dat</b> w treści odpowiedzi ani sensu wskazówek; twierdzenie „najbliżej” jest rozpoznawane tylko po pełnej
+  <li><b>Język:</b> walidacja usuwa zdania ze zmyślonymi km, godzinami i datami oraz sprzeczne twierdzenia o zasięgu, ale
+  <b>nie sprawdza sensu wskazówek</b> ani czasu zapisanego słownie („ponad 4 godziny”); weekend w pytaniu interpretuje model (p. 5.8); twierdzenie „najbliżej” jest rozpoznawane tylko po pełnej
   nazwie toru (odmiana, np. „na Torze Poznań”, nie jest wykrywana). Uzasadnienie odmowy nie zawsze wskazuje właściwego
   agenta.</li>
   <li><b>Zasięg danych:</b> tylko tory z listy (współrzędne) – wiele torów zagranicznych z terminów CR Moto (np. Sachsenring,
   Oschersleben, Cremona, Red Bull Ring) nie ma współrzędnych, więc nie ma ich na mapie ani w obliczeniach dojazdu (strona
-  wymienia je pod mapą); w bazie zdarzają się też podwójne nazwy toru (Aragon / Aragón) i powtórzone terminy; terminy tylko z bazy Poszukiwacza – jeśli nie uruchomiono go
+  wymienia je pod mapą); w bazie zdarzają się też podwójne nazwy toru (Aragon / Aragón); terminy tylko z bazy Poszukiwacza – jeśli nie uruchomiono go
   od dawna, lista terminów jest nieaktualna (agent ostrzega, gdy w zasięgu nie ma terminów). Godzina wyjazdu liczona
   na dzień pierwszego terminu na torze.</li>
+  <li><b>Weryfikacja terminów</b> jest dostępna dla każdego użytkownika aplikacji – nie ma jeszcze logowania ani uprawnień.</li>
   <li><b>Prywatność:</b> miejsce startu jest wysyłane do Nominatim (OpenStreetMap) i OSRM; zamiast adresu można podać
   współrzędne lub samo miasto.</li>
   <li><b>Czas i koszt:</b> dwa wywołania modelu – lokalnie ok. 5–10 s na zapytanie; wynik nie jest w pełni deterministyczny
@@ -473,9 +520,10 @@ pewniejszą drogą pozostaje formularz albo silniejszy model.</p>
   <tr><td>Agent 4 – Strażnik Miejsc</td><td>watchlista, cykliczne sprawdzanie miejsc (APScheduler, tabela <code>seat_history</code> już jest), powiadomienia e-mail i w aplikacji</td></tr>
   <tr><td>Agent 5 – Doradca</td><td>ranking i rekomendacja „kup teraz / poczekaj” z dystansu (Nawigator, <code>EventRoute</code>), pogody (Meteorolog) i dostępności (Strażnik); czat</td></tr>
   <tr><td>Orkiestracja LangGraph</td><td>automatyczny przepływ: Agent 1 → (2, 3, 4 równolegle) → 5; Nawigator jako węzeł z miejscem startu z profilu użytkownika</td></tr>
-  <tr><td>Nawigator – rozwój</td><td>współrzędne torów zagranicznych z terminów; walidacja dat i liczb godzin („4 h”) w odpowiedzi, sprawdzanie „najbliżej” także w odmienionych nazwach torów, agent wskazywany z zamkniętej listy w schemacie; zapamiętane miejsce startu w profilu; filtr odległości na stronie Poszukiwacza; dojazd z przyczepą (wolniejsza średnia)</td></tr>
-  <tr><td>Meteorolog – rozwój</td><td>błędy z Lab 3 (pytania o miesiąc i przeszłość, kontrola daty z pytania)</td></tr>
-  <tr><td>Pozostałe</td><td>logowanie i Kalendarz Google, Playwright dla stron dynamicznych, Chroma (etap 2), JEV / BASAL</td></tr>
+  <tr><td>Nawigator – rozwój</td><td>współrzędne torów zagranicznych z terminów; „w weekend” liczony przez kod; walidacja liczb godzin („4 h”) w odpowiedzi, sprawdzanie „najbliżej” także w odmienionych nazwach torów, agent wskazywany z zamkniętej listy w schemacie; zapamiętane miejsce startu w profilu; filtr odległości na stronie „Terminy”; dojazd z przyczepą (wolniejsza średnia)</td></tr>
+  <tr><td>Poszukiwacz – rozwój</td><td>drugie czytanie nie powinno przypisywać stronie wydarzeń innych organizatorów (p. 5.8)</td></tr>
+  <tr><td>Meteorolog – rozwój</td><td>pytania o kilka torów naraz (dziś agent sprawdza jeden i prosi o osobne pytanie); pytania o miesiąc i kontrola daty z pytania – zrobione</td></tr>
+  <tr><td>Pozostałe</td><td>logowanie (w tym uprawnienia do weryfikacji terminów) i Kalendarz Google, Playwright dla stron dynamicznych, Chroma (etap 2), JEV / BASAL</td></tr>
 </table>
 
 </body>
