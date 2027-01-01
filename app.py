@@ -11,7 +11,7 @@ import streamlit as st
 from trackday.ui_theme import theme_css
 
 st.set_page_config(page_title="TrackDay Agents", page_icon="🏍️", layout="wide",
-                   initial_sidebar_state=330)  # szerokość menu: najdłuższa pozycja w jednym wierszu
+                   initial_sidebar_state=280)  # szerokość menu: „Poszukiwacz Terminów” w jednym wierszu
 
 
 def pg(name: str, title: str, icon: str, url: str | None = None, **kwargs) -> st.Page:
@@ -49,7 +49,7 @@ page = st.navigation(pages, position="hidden")
 MENU_CSS = """<style>
 .st-key-menu [data-testid="stExpander"] details {border: none; background: transparent;}
 .st-key-menu [data-testid="stExpander"] summary {padding: 0.25rem 0.5rem; min-height: 0;}
-.st-key-menu [data-testid="stExpanderDetails"] {padding: 0.25rem 0 0.25rem 1.25rem;}
+.st-key-menu [data-testid="stExpanderDetails"] {padding: 0.25rem 0 0.25rem 0.75rem;}
 .st-key-menu [data-testid="stExpanderDetails"] [data-testid="stVerticalBlock"] {gap: 0.25rem;}
 .st-key-menu p, .st-key-menu [data-testid="stIconMaterial"] {font-size: 1.1rem; line-height: 1.5rem;}
 .st-key-menu [data-testid="stElementContainer"] {margin: 0;}
