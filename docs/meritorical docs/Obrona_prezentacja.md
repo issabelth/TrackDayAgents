@@ -27,6 +27,7 @@
 
 - **Jeden termin:** przycisk „Obserwuj” w szczegółach terminu; można wybrać cały termin albo konkretne grupy, np. żółtą.
 - **Wiele naraz:** w Terminach filtruję np. Tor Poznań i jednym kliknięciem obserwuję wszystkie albo zaznaczone terminy.
+- **Grupowe usuwanie:** na stronie Obserwowane zaznaczam wiele terminów i usuwam je jednym kliknięciem.
 - **Własny próg:** np. „powiadom, gdy miejsc jest mniej niż 3”.
 - **Kiedy jest powiadomienie:** mało miejsc, wyprzedane, zwolniło się miejsce albo zmienił się opis na stronie (gdy organizator nie podaje liczby, np. CR Moto).
 - **Bez powtórek:** powiadomienie pojawia się tylko przy zmianie od ostatniego sprawdzenia.
@@ -35,12 +36,21 @@
 
 ## Cała aplikacja
 
-- **Menu po lewej:** Agenci, Terminy, Mapa, Źródła, Tory, Agent, Obserwowane / Powiadomienia; „Agenci” i „Agent” są rozwijane.
+- **Menu po lewej:** Agenci, Terminy, Do weryfikacji, Mapa, Źródła, Tory, Agent, Obserwowane / Powiadomienia; „Agenci” i „Agent” są rozwijane.
 - **Filtry terminów** są nad kalendarzem i działają też na mapie.
 - **Jeden wybór modelu** (Agent → Model) dla wszystkich agentów; można go zmienić dla każdego osobno.
 - **Pastelowa kolorystyka:** każdy rodzaj elementu ma swój kolor (menu lawendowe, filtry błękitne, formularze miętowe, odpowiedzi agentów żółte), a termin w kalendarzu ma kolor toru. Paleta jest w jednym pliku (`.streamlit/config.toml`).
-- **Pytanie albo formularz:** Nawigator i Meteorolog mają przełącznik i pokazują tylko wybrany sposób.
+- **Pytanie albo formularz:** Nawigator, Meteorolog i Strażnik Miejsc mają przełącznik i pokazują tylko wybrany sposób.
 - **Wczytywanie modelu w tle:** strona działa od razu, a przyciski włączają się, gdy model jest gotowy.
+
+## Mapa i Tory
+
+- **Wszystkie tory na mapie:** zielona kropka oznacza nadchodzące terminy z wolnymi miejscami, szara – pozostałe tory.
+- **Szara kropka** nie zawsze znaczy „brak miejsc”: organizator może nie podawać dostępności.
+- **Po najechaniu na kropkę** widać daty terminów z wolnymi miejscami.
+- **Lista torów** jest widoczna w całości, alfabetycznie; kliknięcie nagłówka sortuje po dowolnej kolumnie.
+- **Dodawanie toru:** formularz nad listą; współrzędne są odczytywane z linku do Map Google, a kraj to domyślnie PL.
+- **Usuwanie torów:** zaznaczam jeden lub kilka i usuwam; ostatnie usunięcie można cofnąć. Terminy zostają w bazie.
 
 ## Poszukiwacz Terminów
 
