@@ -48,6 +48,14 @@ def load_tracks() -> tuple[Track, ...]:
     return build_tracks(default_track_defs())
 
 
+_PL_ORDER = {c: i for i, c in enumerate("aąbcćdeęfghijklłmnńoópqrsśtuvwxyzźż")}
+
+
+def alphabetical(text: str) -> list[tuple[int, str]]:
+    """Klucz sortowania w kolejności polskiego alfabetu (ł po l, a nie na końcu)."""
+    return [(_PL_ORDER.get(c, ord(c) + 100 if c.isalpha() else -1), c) for c in text.lower()]
+
+
 def match_track(name: str, tracks: tuple[Track, ...] | None = None) -> Track | None:
     """Dopasowuje nazwę toru z treści do listy znanych torów (dokładnie lub po fragmencie).
 
