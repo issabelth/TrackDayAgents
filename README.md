@@ -258,6 +258,7 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
 - **Obserwowane / Powiadomienia:** terminy i grupy pilnowane przez Strażnika Miejsc, powiadomienia, wykres liczby miejsc.
   Termin dodaje się tu, przyciskiem „Obserwuj” w szczegółach terminu (Terminy, Nawigator) albo w wynikach Strażnika;
   wiele naraz – „Obserwuj grupowo terminy z filtrów” (np. cały Tor Poznań) w Terminach albo „Dodaj wiele terminów naraz” tutaj;
+  kilka lub wszystkie obserwowane usuwa „Przestań obserwować zaznaczone” pod listą;
   w kalendarzu obserwowane terminy mają ikonę oka. Gdy strona nie podaje liczby miejsc, powiadomienie dotyczy zmiany opisu.
 
 ## 5. Uruchomienie

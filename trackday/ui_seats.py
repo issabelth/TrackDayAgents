@@ -41,23 +41,32 @@ def seat_rows(items: list[SeatStatus]) -> pd.DataFrame:
         "Link": i.url} for i in items]).dropna(axis=1, how="all")
 
 
+MAX_CHART_LINES = 7  # tyle kolorów ma paleta; przy większej liczbie legenda zajęłaby cały wykres
+
+
 def history_chart(items: list[SeatStatus], repo: EventRepository) -> None:
     """Liczba miejsc w czasie - tylko wybory, których odczyty obejmują co najmniej godzinę."""
-    points = []
+    series = []
     for i in items:
         history = [(t, n) for t, n in repo.choice_history(i.event_id, i.choice) if n is not None]
         if len(history) < 2 or history[-1][0] - history[0][0] < timedelta(hours=1):
             continue
         name = f"{i.date_start:%d.%m} {i.start_time or ''} {i.track} {i.choice}".replace("  ", " ").strip()
-        points += [{"Odczyt": t, "Wolne miejsca": n, "Termin": name} for t, n in history]
+        numbers = [n for _, n in history]
+        series.append((max(numbers) - min(numbers),
+                       [{"Odczyt": t, "Wolne miejsca": n, "Termin": name} for t, n in history]))
+    shown = sorted(series, key=lambda s: -s[0])[:MAX_CHART_LINES]  # przy równych zmianach - najbliższe terminy
+    points = [p for _, rows in shown for p in rows]
     if points:
         st.markdown("**Liczba wolnych miejsc w czasie**")
+        if len(series) > len(shown):
+            st.caption(f"Pokazano {len(shown)} z {len(series)} terminów - te, w których liczba miejsc zmieniła się najbardziej.")
         chart = alt.Chart(pd.DataFrame(points)).mark_line(point=True).encode(
             x=alt.X("Odczyt:T", axis=alt.Axis(format="%d.%m %H:%M", labelOverlap=True, tickCount=6)),
             y=alt.Y("Wolne miejsca:Q", axis=alt.Axis(tickMinStep=1, format="d")),
             color=alt.Color("Termin:N", legend=alt.Legend(orient="bottom", columns=1, labelLimit=0, title=None)),
             tooltip=["Termin", alt.Tooltip("Odczyt:T", format="%d.%m.%Y %H:%M"), "Wolne miejsca"])
-        st.altair_chart(chart.properties(height=340), alt="Zmiana liczby wolnych miejsc w kolejnych odczytach")
+        st.altair_chart(chart.properties(height=280 + 30 * len(shown)), alt="Zmiana liczby wolnych miejsc w kolejnych odczytach")
     else:
         st.caption("Wykres zmian pojawi się, gdy odczyty obejmą co najmniej godzinę.")
 
