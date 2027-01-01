@@ -26,7 +26,7 @@ repo = get_repo(str(settings.db_path))
 
 NO_TRACK = "— wszystkie tory —"
 ASK, FORM = ":material/chat: Pytanie", ":material/edit_note: Formularz"
-COLOR_START, COLOR_IN, COLOR_OUT = [30, 136, 229], [46, 125, 50], [158, 158, 158]  # RGB dla pydeck
+COLOR_START, COLOR_IN, COLOR_OUT = [74, 134, 200], [79, 168, 120], [154, 151, 171]  # RGB dla pydeck
 
 
 def route_map(r: NavigationReport) -> pdk.Deck:
@@ -272,7 +272,7 @@ if r is not None:
 
         a: NavigationAnswer | None = r.answer
         if a:
-            with st.container(border=True):
+            with st.container(border=True, key="answer_nav"):
                 st.markdown(f"**Odpowiedź Nawigatora:** {a.summary}")
                 if a.highlights and r.origin is not None:
                     st.markdown("\n".join(f"- {h}" for h in a.highlights))

@@ -16,5 +16,5 @@ pts = pd.DataFrame([{"lat": e.lat, "lon": e.lon, "tor": e.track} for e in events
 if pts.empty:
     st.info("Brak torów ze współrzędnymi dla wybranych filtrów.")
 else:
-    st.map(pts.drop_duplicates(), size=4000)
+    st.map(pts.drop_duplicates(), size=4000, color="#c9405f")
     st.caption("Współrzędne pochodzą z zakładki **Tory**. Odległość i czas dojazdu liczy Nawigator.")

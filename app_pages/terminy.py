@@ -158,8 +158,11 @@ else:
             for week in weeks:
                 cells = st.columns(7, gap="xsmall")
                 for cell, day in zip(cells, week):
-                    with cell.container(border=True, height="stretch" if view == "month" else 360, gap="xxsmall"):
-                        in_month = view == "week" or day.month == anchor.month
+                    in_month = view == "week" or day.month == anchor.month
+                    kind = ("today" if day == today else "other" if not in_month
+                            else "weekend" if day.weekday() >= 5 else "work")  # kolor tła: ui_theme.py
+                    with cell.container(border=True, height="stretch" if view == "month" else 360, gap="xxsmall",
+                                        key=f"cell_{kind}_{day:%Y%m%d}"):
                         num = f"{day.day}" if day.day != 1 else f"{day.day} {MONTHS[day.month - 1][:3]}"
                         if day == today:
                             num = f":primary-background[**{num}**]"
@@ -167,7 +170,7 @@ else:
                             num = f":gray[{num}]"
                         st.markdown(num)
                         for d in on_date.get(day, []):
-                            card_key = f"cal_{day_key(d)}_{day:%Y%m%d}"
+                            card_key = f"cal_{day_key(d)}_{day:%Y%m%d}_track-{colors[d.track]}"
                             card = st.popover(chip_label(d, colors[d.track], day), type="tertiary",
                                               width="stretch", key=card_key, on_change="rerun")
                             if card.open:  # treść karty liczona tylko po rozwinięciu

@@ -13,7 +13,7 @@ from trackday.models import ClimateStats, DayWeather, TimeWindow
 from trackday.tools.weather import weather_label
 
 RIDE_LABELS = {"tak": "jazda", "ostroznie": "ostrożnie", "nie": "nie jeździć"}
-RIDE_COLORS = ["#2e9e5b", "#f0a30a", "#d64545"]
+RIDE_COLORS = ["#8fd3ac", "#f7d27a", "#f2a3a9"]
 SURFACE_LABELS = {"sucha": "sucha", "wilgotna": "wilgotna", "mokra": "mokra"}
 
 
@@ -77,7 +77,7 @@ def day_chart(d: DayWeather, windows: list[TimeWindow]) -> alt.VConcatChart:
                       labelExpr="(datum.value < 10 ? '0' : '') + datum.value + ':00'")
 
     def background() -> alt.Chart:
-        return alt.Chart(win).mark_rect(opacity=0.18).encode(
+        return alt.Chart(win).mark_rect(opacity=0.4).encode(
             x=alt.X("start:Q", scale=x_scale, axis=x_axis), x2="end:Q",
             color=alt.Color("jazda:N", scale=alt.Scale(domain=list(RIDE_LABELS.values()), range=RIDE_COLORS),
                             legend=alt.Legend(title="Ocena jazdy", orient="top", symbolOpacity=0.8)),
@@ -90,14 +90,14 @@ def day_chart(d: DayWeather, windows: list[TimeWindow]) -> alt.VConcatChart:
             return None
         df = pd.DataFrame([{"h": d.leave_by.hour + d.leave_by.minute / 60,
                             "label": f"spakuj się do {d.leave_by:%H:%M}"}])
-        rule = alt.Chart(df).mark_rule(color="#d64545", strokeWidth=2, strokeDash=[6, 3]).encode(
+        rule = alt.Chart(df).mark_rule(color="#b0434f", strokeWidth=2, strokeDash=[6, 3]).encode(
             x=alt.X("h:Q", scale=x_scale))
-        text = alt.Chart(df).mark_text(align="left", dx=4, dy=-4, color="#d64545", fontWeight="bold").encode(
+        text = alt.Chart(df).mark_text(align="left", dx=4, dy=-4, color="#b0434f", fontWeight="bold").encode(
             x=alt.X("h:Q", scale=x_scale), y=alt.value(10), text="label:N")
         return rule + text
 
     tip = TOOLTIP
-    temp = alt.Chart(hours).mark_line(point=True, color="#e8710a", interpolate="monotone").encode(
+    temp = alt.Chart(hours).mark_line(point=alt.OverlayMarkDef(color="#dd7f3b"), color="#dd7f3b", interpolate="monotone").encode(
         x=alt.X("h:Q", scale=x_scale, axis=x_axis),
         y=alt.Y("temp:Q", scale=alt.Scale(zero=False), title="°C"), tooltip=tip)
     top_layers = [background(), temp]
@@ -106,13 +106,13 @@ def day_chart(d: DayWeather, windows: list[TimeWindow]) -> alt.VConcatChart:
     top = alt.layer(*top_layers).properties(height=150, title="Temperatura")
 
     max_mm = max(2.0, float(hours["opad"].max() or 0) * 1.15)
-    bars = alt.Chart(hours).mark_bar(color="#1f77b4", opacity=0.85).encode(
+    bars = alt.Chart(hours).mark_bar(color="#74a9de", opacity=0.85).encode(
         x=alt.X("h:Q", scale=x_scale, axis=x_axis), x2="h_end:Q",
         y=alt.Y("opad:Q", scale=alt.Scale(domain=[0, max_mm]), title="opad mm/h"), tooltip=tip)
     rain_layers = [background(), bars]
     if hours["szansa"].notna().any():
         prob = alt.Chart(hours).mark_line(
-            color="#5b8def", strokeDash=[4, 3], point=alt.OverlayMarkDef(size=20)).encode(
+            color="#8467c9", strokeDash=[4, 3], point=alt.OverlayMarkDef(size=20, color="#8467c9")).encode(
             x=alt.X("mid:Q", scale=x_scale, axis=x_axis),
             y=alt.Y("szansa:Q", scale=alt.Scale(domain=[0, 100]),
                     axis=alt.Axis(title="szansa %", orient="right")), tooltip=tip)
@@ -128,7 +128,7 @@ def day_chart(d: DayWeather, windows: list[TimeWindow]) -> alt.VConcatChart:
 def climate_chart(c: ClimateStats) -> alt.Chart:
     df = pd.DataFrame([{"pora": f"{p.label} ({p.start_hour:02d}-{p.end_hour:02d})", "deszcz": p.rain_pct,
                         "temp": p.avg_temp, "kolejnosc": i} for i, p in enumerate(c.parts)])
-    return alt.Chart(df).mark_bar(color="#1f77b4").encode(
+    return alt.Chart(df).mark_bar(color="#74a9de").encode(
         x=alt.X("pora:N", sort=alt.SortField("kolejnosc"), title=None, axis=alt.Axis(labelAngle=0)),
         y=alt.Y("deszcz:Q", scale=alt.Scale(domain=[0, 100]), title="dni z opadem ≥0,5 mm [%]"),
         tooltip=[alt.Tooltip("pora:N", title="Pora dnia"), alt.Tooltip("deszcz:Q", title="Dni z opadem %"),

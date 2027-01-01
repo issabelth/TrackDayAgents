@@ -31,7 +31,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="**\*.md;**\*.json;**\*.html;**\*.png" Exclude="$(ProjectExcludes)" />
-    <Content Include="pyproject.toml;requirements.txt;.env.example;.gitignore;.gitattributes" />
+    <Content Include=".streamlit\config.toml;pyproject.toml;requirements.txt;.env.example;.gitignore;.gitattributes" />
   </ItemGroup>
   <ItemGroup>
     <Interpreter Include=".venv\">

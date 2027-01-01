@@ -148,7 +148,7 @@ if r is not None:
             st.error(r.message, icon=":material/error:")
         a: WeatherAssessment | None = r.assessment
         if a:
-            with st.container(border=True):
+            with st.container(border=True, key="answer_weather"):
                 st.markdown(f"**Ocena Meteorologa:** {a.summary}")
                 st.caption(f"Pewność oceny: {a.confidence:.0%}")
         assess_by_day = {d.date: d for d in (a.days if a else [])}

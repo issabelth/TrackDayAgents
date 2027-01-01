@@ -8,6 +8,8 @@ nie przekazują sobie wyników automatycznie; wspólne są tylko baza i warstwa 
 
 import streamlit as st
 
+from trackday.ui_theme import theme_css
+
 st.set_page_config(page_title="TrackDay Agents", page_icon="🏍️", layout="wide")
 
 
@@ -48,6 +50,7 @@ MENU_CSS = """<style>
 .st-key-menu [data-testid="stExpanderDetails"] {padding: 0.25rem 0 0.25rem 1.25rem;}
 .st-key-menu [data-testid="stExpanderDetails"] [data-testid="stVerticalBlock"] {gap: 0.25rem;}
 </style>"""
+st.html(theme_css())
 with st.sidebar:
     st.html(MENU_CSS)
     st.markdown("### 🏍️ TrackDay Agents")
