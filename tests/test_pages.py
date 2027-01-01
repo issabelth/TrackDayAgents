@@ -153,5 +153,19 @@ def test_add_track_with_form(app):
     assert not app.exception and not app.error
     new = repo.list_tracks()[-1]
     assert [t.name for t in repo.list_tracks()] == [*before, "Tor Testowy"]
-    assert (new.lat, new.lon, new.aliases) == (52.1, 21.2, ["testowy", "tor test"])
-    assert app.text_input(key="new_track_name").value == ""
+    assert (new.lat, new.lon, new.country, new.aliases) == (52.1, 21.2, "PL", ["testowy", "tor test"])
+    assert app.text_input(key="new_track_name").value == "" and app.text_input(key="new_track_country").value == "PL"
+    assert app.button(key="tracks_delete").disabled and not app.button(key="tracks_save").disabled
+
+
+def test_undo_track_delete_restores_order(app):
+    repo = ui_common.get_repo(str(get_settings().db_path))
+    app.switch_page("app_pages/tory.py").run()
+    before = repo.list_tracks()
+    gone = [before[0].name, before[3].name]
+    repo.save_tracks([t for t in before if t.name not in gone])
+    app.session_state["tracks_undo"] = (gone, before)
+    app.run()
+    app.button(key="tracks_undo_btn").click().run()
+    assert not app.exception and repo.list_tracks() == before
+    assert "tracks_undo_btn" not in [b.key for b in app.button]

@@ -19,7 +19,7 @@ Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab5_Izabela Gańko.pdf`]
   usuwane. Pytania spoza roli – odmowa ze wskazaniem właściwego agenta.
 - **Obserwowane / Powiadomienia** (`/obserwowane`): lista obserwowanych terminów i grup z progiem; powiadomienie w aplikacji,
   gdy zostaje mniej miejsc niż próg, termin się wyprzeda albo miejsce się zwolni. Sprawdzanie uruchamia użytkownik.
-- **Testy:** `pytest` – 426 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
+- **Testy:** `pytest` – 427 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
   ([`docs/lab5/`](docs/lab5/)); regresja Agenta 1: 11/11.
 
 ```powershell
@@ -247,7 +247,7 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
   i nie dodają ponownie usuniętych terminów. Zakładka jest na razie dostępna dla wszystkich.
 - **Mapa:** tory z wynikami (`st.map`).
 - **Tory:** lista znanych torów edytowana w tabeli, sortowana kliknięciem nagłówka kolumny (nowy tor – formularz
-  „Dodaj tor” pod tabelą): nazwa, kraj, **link do toru w Mapach Google** (pełny adres z
+  „Dodaj tor” pod tabelą; usuwanie – kolumna „Usuń” i „Usuń zaznaczone”, można cofnąć): nazwa, kraj, **link do toru w Mapach Google** (pełny adres z
   paska przeglądarki albo krótki `maps.app.goo.gl/…` z „Udostępnij” – współrzędne są z niego odczytywane przy
   zapisie) lub ręcznie wpisane **współrzędne** (np. `52.4176, 16.8089`; działa też `52,4176; 16,8089`) i inne nazwy używane przez organizatorów. Każdy tor ma link **otwórz ↗** do
   Map Google. Zakładka podpowiada tory z zebranych terminów, których brakuje na liście, z linkiem do wyszukania ich
