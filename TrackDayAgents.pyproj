@@ -57,6 +57,9 @@
     <Folder Include="docs\lab4\po_poprawce_zasiegu\" />
     <Folder Include="docs\lab4\po_trybie_terminow\" />
     <Folder Include="docs\lab4\przed_poprawkami\" />
+    <Folder Include="docs\lab5\" />
+    <Folder Include="docs\lab5\po_pierwszej_poprawce\" />
+    <Folder Include="docs\lab5\przed_poprawkami\" />
     <Folder Include="docs\meritorical docs\" />
     <Folder Include="scripts\" />
     <Folder Include="tests\" />

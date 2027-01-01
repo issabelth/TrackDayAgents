@@ -119,7 +119,7 @@ def model_loading_notice(model_id: str, settings: Settings) -> None:
 
 
 # ---------------------------------------------------------------- ustawienia agentów (zakładka Agent → Model)
-AGENT_NAMES = {"scout": "Poszukiwacz Terminów", "nav": "Nawigator", "wx": "Meteorolog"}
+AGENT_NAMES = {"scout": "Poszukiwacz Terminów", "nav": "Nawigator", "wx": "Meteorolog", "seats": "Strażnik Miejsc"}
 SAME_MODEL = "— ten sam co wyżej —"
 
 
@@ -188,7 +188,7 @@ def report_button(e: TrackDayEvent) -> None:
 
 
 def event_details(e: TrackDayEvent, report: bool = True) -> None:
-    """Karta szczegółów terminu (cena, miejsca, zapisy, przejście do Meteorologa) - Poszukiwacz i Nawigator.
+    """Karta szczegółów terminu (cena, miejsca, zapisy, przejście do Meteorologa i Strażnika) - Poszukiwacz i Nawigator.
     ``report=False`` - bez przycisku zgłoszenia (zakładka „Do weryfikacji” ma własne przyciski)."""
     st.markdown(f"**{e.name}**" + (f" · {e.start_time}" if e.start_time else "")
                 + (f" · {e.track_layout}" if e.track_layout else "") + f" · {e.organizer}")
@@ -204,6 +204,9 @@ def event_details(e: TrackDayEvent, report: bool = True) -> None:
         st.page_link("app_pages/meteorolog.py", label="Sprawdź pogodę (Meteorolog)",
                      icon=":material/partly_cloudy_day:", query_params={"termin": e.id},
                      help="Otwiera stronę Meteorologa z tym terminem i torem.")
+        st.page_link("app_pages/straznik.py", label="Sprawdź miejsca (Strażnik Miejsc)",
+                     icon=":material/event_seat:", query_params={"termin": e.id},
+                     help="Otwiera stronę Strażnika Miejsc z tym terminem.")
         if report:
             report_button(e)
     if e.first_seen and e.last_seen:

@@ -1,13 +1,15 @@
-"""O agencie: opis roli, przepływu i instrukcji każdego z trzech agentów."""
+"""O agencie: opis roli, przepływu i instrukcji każdego z czterech agentów."""
 
 import streamlit as st
 
-from trackday.agents.prompts import (EVENT_SCOUT_SYSTEM, NAV_ANSWER_SYSTEM, NAV_PARSE_SYSTEM, WEATHER_ASSESS_SYSTEM,
-                                     WEATHER_PARSE_SYSTEM)
-from trackday.models import (ExtractionResult, NavigationAnswer, NavigationQuery, WeatherAssessment, WeatherQuery)
+from trackday.agents.prompts import (EVENT_SCOUT_SYSTEM, NAV_ANSWER_SYSTEM, NAV_PARSE_SYSTEM, SEAT_ANSWER_SYSTEM,
+                                     SEAT_PARSE_SYSTEM, WEATHER_ASSESS_SYSTEM, WEATHER_PARSE_SYSTEM)
+from trackday.models import (ExtractionResult, NavigationAnswer, NavigationQuery, SeatAnswer, SeatQuery, WeatherAssessment,
+                             WeatherQuery)
 
 st.title("O agencie")
-tab_scout, tab_nav, tab_weather = st.tabs(["Poszukiwacz Terminów", "Nawigator", "Meteorolog"])
+tab_scout, tab_nav, tab_weather, tab_seats = st.tabs(["Poszukiwacz Terminów", "Nawigator", "Meteorolog",
+                                                       "Strażnik Miejsc"])
 
 with tab_scout:
     st.markdown("""
@@ -72,3 +74,28 @@ rekomendacji zakupu (Doradca) - na takie pytania odpowiada, że to poza jego rol
     with st.expander("Schematy wyniku modelu (JSON Schema)"):
         st.json({"WeatherQuery": WeatherQuery.model_json_schema(),
                  "WeatherAssessment": WeatherAssessment.model_json_schema()}, expanded=False)
+
+with tab_seats:
+    st.markdown("""
+**Nazwa:** Strażnik Miejsc (Availability Monitor) · **Rola:** pilnowanie liczby wolnych miejsc na torowaniach
+i w ich grupach oraz powiadamianie, gdy się kończą.
+
+**Dane wejściowe:** pytanie w języku naturalnym albo formularz: termin, tor, organizator, grupa, daty, próg
+powiadomienia; lista obserwowanych terminów.
+**Wynik:** `SeatReport` - dostępność każdego wyboru (`SeatStatus`: termin × sesja × grupa, miejsca, cena, tempo
+ubywania - kontrakt dla Doradcy), nowe powiadomienia i odpowiedź.
+
+**Przepływ:** `llm_interpret` (zakres roli, tor, grupa, daty) → `events_db` (terminy Poszukiwacza) → `check_page`
+(liczba miejsc ze strony terminu, bez modelu) → `analyze` (historia i tempo ubywania) → `alerts` (obserwowane) →
+`llm_answer` (komentarz) → `validate` (zostają tylko zdania zgodne z danymi).
+
+**Nie robi:** wyszukiwania nowych terminów (Poszukiwacz Terminów), dojazdu (Nawigator), pogody (Meteorolog),
+rekomendacji zakupu (Doradca) - na takie pytania odpowiada, że to poza jego rolą.
+""")
+    with st.expander("Instrukcja: interpretacja pytania"):
+        st.code(SEAT_PARSE_SYSTEM, language="markdown")
+    with st.expander("Instrukcja: komentarz do danych"):
+        st.code(SEAT_ANSWER_SYSTEM, language="markdown")
+    with st.expander("Schematy wyniku modelu (JSON Schema)"):
+        st.json({"SeatQuery": SeatQuery.model_json_schema(), "SeatAnswer": SeatAnswer.model_json_schema()},
+                expanded=False)

@@ -1,9 +1,73 @@
-"""Obserwowane / Powiadomienia - miejsce na kolejny etap."""
+"""Obserwowane / Powiadomienia - lista terminów pilnowanych przez Agenta 4 (Strażnik Miejsc)."""
 
 import streamlit as st
 
+from trackday.agents.seats import SeatGuardAgent
+from trackday.config import get_settings
+from trackday.models import SeatInput
+from trackday.ui_common import get_repo
+from trackday.ui_seats import alert_text, history_chart, seat_rows
+
+settings = get_settings()
+repo = get_repo(str(settings.db_path))
+REMOVE = ":material/visibility_off: Przestań"
+
+
+def stop_watching() -> None:
+    click, rows = st.session_state.get("watch_click"), st.session_state.get("watch_rows", [])
+    if click is not None and 0 <= click.row < len(rows):
+        repo.unwatch(*rows[click.row])
+
+
 st.title("Obserwowane / Powiadomienia")
-st.info("Watchlista, wykres liczby miejsc w czasie, powiadomienia e-mail, rekomendacje "
-        "„kup teraz / poczekaj” i Kalendarz Google pojawią się wraz z kolejnymi agentami "
-        "(Nawigator, Strażnik Miejsc, Doradca). Baza już zapisuje historię liczby miejsc. "
-        "Pogodę dla terminu sprawdza już Meteorolog (menu Agenci).")
+st.caption(":violet-badge[:material/event_seat: Agent 4 · Strażnik Miejsc] Pilnuje wybranych terminów i grup. "
+           "Powiadomienie pojawia się, gdy miejsc jest mniej niż próg, gdy termin się wyprzeda albo gdy miejsce się zwolni.")
+
+watched = repo.list_watched()
+if st.button("Sprawdź teraz", type="primary", icon=":material/refresh:", disabled=not watched,
+             help="Agent odczytuje liczbę miejsc ze stron organizatorów. Model językowy nie jest potrzebny."):
+    with st.spinner("Strażnik Miejsc sprawdza obserwowane terminy…"):
+        st.session_state["watch_report"] = SeatGuardAgent(None, repo, settings).run(
+            SeatInput(watched_only=True, comment=False))
+    st.rerun()  # licznik powiadomień w menu
+
+report = st.session_state.get("watch_report")
+if report is not None:
+    if report.message:
+        st.info(report.message, icon=":material/help:")
+    else:
+        st.success(f"Sprawdzono o {report.finished_at:%H:%M}: {report.answer.summary} Nowe powiadomienia: "
+                   f"{len(report.alerts)}.", icon=":material/check_circle:")
+    for w in report.warnings:
+        st.caption(w)
+
+st.subheader("Powiadomienia")
+alerts = repo.list_alerts()
+if not alerts:
+    st.caption("Brak powiadomień.")
+for a in alerts[:20]:
+    with st.container(border=a.read_at is None, horizontal=True, vertical_alignment="center"):
+        st.markdown((":material/notifications_active: " if a.read_at is None else ":material/notifications: ")
+                    + alert_text(a, repo) + f" :gray[{a.created_at:%d.%m.%Y %H:%M}]")
+if any(a.read_at is None for a in alerts):
+    st.button("Oznacz jako przeczytane", icon=":material/done_all:", on_click=repo.mark_alerts_read)
+
+st.subheader("Obserwowane terminy")
+if not watched:
+    st.info("Nie obserwujesz jeszcze żadnego terminu. Sprawdź miejsca u Strażnika i wybierz „Obserwuj” przy terminie "
+            "lub grupie.", icon=":material/visibility:")
+    st.page_link("app_pages/straznik.py", label="Otwórz Strażnika Miejsc", icon=":material/event_seat:")
+else:
+    # same dane z bazy: bez stron, bez modelu i bez zapisywania powiadomień
+    items = SeatGuardAgent(None, repo, settings).watched_status()
+    limits = {(w.event_id, w.choice): w.threshold for w in watched}
+    st.session_state["watch_rows"] = [(i.event_id, i.choice) for i in items]
+    table = seat_rows(items)
+    table.insert(1, "Próg", [f"mniej niż {limits[i.event_id, i.choice]}" for i in items])
+    table["Usuń"] = REMOVE
+    st.dataframe(table, hide_index=True, alt="Obserwowane terminy i liczba wolnych miejsc",
+                 column_config={"Link": st.column_config.LinkColumn(display_text="zapisy ↗"),
+                                "Usuń": st.column_config.ButtonColumn("Usuń", type="tertiary", pinned=True,
+                                                                      on_click=stop_watching, key="watch_click")})
+    history_chart(items, repo)
+st.caption("Sprawdzanie uruchamia użytkownik. Cykliczne sprawdzanie w tle i powiadomienia e-mail to kolejny etap.")

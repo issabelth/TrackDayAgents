@@ -1,12 +1,30 @@
 # TrackDay Agents 🏍️
 
 System multiagentowy do wyszukiwania i monitorowania torowań motocyklowych (PoC).
-**Etap: Laboratorium 4 – trzy niezależne agenty AI w jednej aplikacji: Agent 1 „Poszukiwacz Terminów” (Lab 2),
-Agent 2 „Nawigator” (Lab 4) i Agent 3 „Meteorolog” (Lab 3).**
+**Etap: Laboratorium 5 – czterech niezależnych agentów AI w jednej aplikacji: Agent 1 „Poszukiwacz Terminów” (Lab 2),
+Agent 2 „Nawigator” (Lab 4), Agent 3 „Meteorolog” (Lab 3) i Agent 4 „Strażnik Miejsc” (Lab 5).**
 
 Autor: Izabela Gańko
 
 ---
+
+## Laboratorium 5 – Strażnik Miejsc (skrót)
+
+Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab5_Izabela Gańko.pdf`](docs/meritorical%20docs/PAAI_Lab5_Izabela%20Gańko.pdf)
+(źródło: [`PAAI_Lab5_Izabela Gańko.html`](docs/meritorical%20docs/PAAI_Lab5_Izabela%20Gańko.html)).
+
+- **Strażnik Miejsc** (`trackday/agents/seats.py`, strona `/miejsca`): ile jest wolnych miejsc w terminie i w każdej grupie,
+  czy termin jest wyprzedany, jak szybko ubywa miejsc. Model interpretuje pytanie (`SeatQuery`) i dopisuje krótki komentarz
+  (`SeatAnswer`); strony sprawdza, liczy i porównuje kod (`trackday/tools/seats.py`). Zdania modelu niezgodne z danymi są
+  usuwane. Pytania spoza roli – odmowa ze wskazaniem właściwego agenta.
+- **Obserwowane / Powiadomienia** (`/obserwowane`): lista obserwowanych terminów i grup z progiem; powiadomienie w aplikacji,
+  gdy zostaje mniej miejsc niż próg, termin się wyprzeda albo miejsce się zwolni. Sprawdzanie uruchamia użytkownik.
+- **Testy:** `pytest` – 412 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
+  ([`docs/lab5/`](docs/lab5/)); regresja Agenta 1: 11/11.
+
+```powershell
+.venv\Scripts\python.exe scripts/evaluate_lab5.py --model ollama:qwen2.5:7b
+```
 
 ## Laboratorium 4 – Nawigator (skrót)
 
@@ -172,9 +190,9 @@ flowchart TD
     DB --> UI
     UI -->|tabela, mapa, raport, eksport JSON| U
 
-    DB -. kolejne etapy .-> A2[Agent 2 Nawigator]
-    DB -. kolejne etapy .-> A3[Agent 3 Meteorolog]
-    DB -. kolejne etapy .-> A4[Agent 4 Strażnik Miejsc]
+    DB --> A2[Agent 2 Nawigator]
+    DB --> A3[Agent 3 Meteorolog]
+    DB <--> A4[Agent 4 Strażnik Miejsc]
 ```
 
 **Zgłaszanie błędów:** w szczegółach terminu jest przycisk „Zgłoś błędny termin”. Termin dostaje oznaczenie „do weryfikacji” (flaga w kalendarzu i na liście, filtr nad kalendarzem), które zachowują kolejne wyszukiwania; zgłoszenie można cofnąć.
@@ -203,7 +221,7 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
 
 ## 4. Aplikacja Streamlit
 
-- **Menu po lewej:** Agenci (Poszukiwacz Terminów, Nawigator, Meteorolog), Terminy, Do weryfikacji, Mapa, Źródła, Tory,
+- **Menu po lewej:** Agenci (Poszukiwacz Terminów, Nawigator, Meteorolog, Strażnik Miejsc), Terminy, Do weryfikacji, Mapa, Źródła, Tory,
   Agent (Raport agenta, O agencie, Model), Obserwowane / Powiadomienia. Model, klucz API i data referencyjna są
   w **Agent → Model** (wspólne dla agentów, z możliwością wyboru innego modelu dla jednego z nich).
 - **Agenci → Poszukiwacz Terminów:** lista aktywnych źródeł, pole na jednorazowo wklejony tekst,
@@ -237,7 +255,7 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
   `data/tracks.json`.
 - **Raport agenta:** wynik per źródło, ostrzeżenia (w tym wykryty prompt injection), ślad kroków i zużycie tokenów.
 - **O agencie:** rola, prompt systemowy i schemat JSON wyniku.
-- **Obserwowane / Powiadomienia** i czat – miejsce na kolejnych agentów (nieaktywne).
+- **Obserwowane / Powiadomienia:** terminy i grupy pilnowane przez Strażnika Miejsc, powiadomienia, wykres liczby miejsc.
 
 ## 5. Uruchomienie
 
@@ -328,14 +346,17 @@ app.py                      # punkt wejścia Streamlit: nawigacja, wybór agenta
 app_pages/poszukiwacz.py    # strona Agenta 1 (uruchamianie wyszukiwania)
 app_pages/nawigator.py      # strona Agenta 2
 app_pages/meteorolog.py     # strona Agenta 3
+app_pages/straznik.py       # strona Agenta 4
 app_pages/{terminy,mapa,zrodla,tory,raport,o_agencie,model,obserwowane}.py  # pozostałe pozycje menu
 trackday/
   agents/base.py            # BaseAgent - wspólny interfejs agentów
   agents/event_scout.py     # Agent 1 - Poszukiwacz Terminów
   agents/weather.py         # Agent 3 - Meteorolog
-  agents/prompts.py         # instrukcje systemowe obu agentów
+  agents/seats.py           # Agent 4 - Strażnik Miejsc
+  agents/prompts.py         # instrukcje systemowe agentów
+  tools/seats.py            # odczyt liczby miejsc, próg, tempo ubywania, powiadomienia
   tools/weather.py          # Open-Meteo, analiza godzinowa, schnięcie toru, statystyka
-  ui_common.py, ui_events.py (filtry), ui_weather.py  # wspólne elementy UI, wykresy pogody
+  ui_common.py, ui_events.py (filtry), ui_weather.py, ui_seats.py  # wspólne elementy UI, wykresy
   llm.py                    # komunikacja z modelem (Anthropic) + FakeLLM do testów
   models.py                 # schematy Pydantic (wyjście LLM, wydarzenie, raport)
   tools/fetch.py            # pobieranie źródeł (SSRF, robots.txt, limity)
@@ -352,10 +373,9 @@ data/tracks.json            # domyślna lista torów ze współrzędnymi (potem 
 data/samples/               # strony przykładowe (zestaw testowy)
 tests/                      # testy pytest + tests/golden/expected_events.json
 scripts/evaluate.py         # testy z prawdziwym modelem -> docs/wyniki_testow_<model>.md
-scripts/evaluate_lab3.py    # testy obu agentów (Lab 3) -> docs/lab3/
+scripts/evaluate_lab{3,4,5}.py  # testy agentów z kolejnych etapów -> docs/lab3/, docs/lab4/, docs/lab5/
 docs/testy.md               # plan i opis testów
 ```
 
-Kolejne etapy: Agent 2 Nawigator (Nominatim + haversine), Agent 4 Strażnik Miejsc
-(APScheduler, powiadomienia), Agent 5 Doradca (ranking i rekomendacja, czat), orkiestracja LangGraph,
+Kolejne etapy: cykliczne sprawdzanie miejsc w tle i e-mail (APScheduler), Agent 5 Doradca (ranking i rekomendacja, czat), orkiestracja LangGraph,
 logowanie Google i Kalendarz Google, Chroma (etap 2).

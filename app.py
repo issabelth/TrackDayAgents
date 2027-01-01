@@ -1,4 +1,4 @@
-"""TrackDayAgents - aplikacja Streamlit (Lab 4: trzech niezależnych agentów).
+"""TrackDayAgents - aplikacja Streamlit (Lab 5: czterech niezależnych agentów).
 
 Uruchomienie:  streamlit run app.py
 
@@ -8,6 +8,8 @@ nie przekazują sobie wyników automatycznie; wspólne są tylko baza i warstwa 
 
 import streamlit as st
 
+from trackday.config import get_settings
+from trackday.ui_common import get_repo
 from trackday.ui_theme import theme_css
 
 st.set_page_config(page_title="TrackDay Agents", page_icon="🏍️", layout="wide",
@@ -29,6 +31,9 @@ MENU = [
         pg("meteorolog", "Meteorolog", "partly_cloudy_day", "pogoda",
            help="Agent 3: ocenia pogodę i warunki do jazdy na torze - godzina po godzinie (prognoza) albo "
                 "statystycznie (odległe terminy i całe miesiące)."),
+        pg("straznik", "Strażnik Miejsc", "event_seat", "miejsca",
+           help="Agent 4: sprawdza wolne miejsca w terminach i grupach, liczy tempo ich ubywania "
+                "i powiadamia o obserwowanych terminach."),
     ]),
     pg("terminy", "Terminy", "calendar_month", default=True),
     pg("weryfikacja", "Do weryfikacji", "flag"),
@@ -57,6 +62,7 @@ MENU_CSS = """<style>
 .st-key-menu a span, .st-key-menu a p {white-space: normal; overflow: visible;}
 </style>"""
 st.html(theme_css())
+unread = len(get_repo(str(get_settings().db_path)).list_alerts(unread_only=True))  # powiadomienia Strażnika
 with st.sidebar:
     st.html(MENU_CSS)
     st.markdown("## 🏍️ TrackDay Agents")
@@ -68,6 +74,8 @@ with st.sidebar:
                 with st.expander(f"{icon} {label}", expanded=active):  # otwarta grupa z bieżącą stroną
                     for p in children:
                         st.page_link(p, width="stretch")
+            elif item.url_path == "obserwowane" and unread:
+                st.page_link(item, label=f"{item.title} ({unread})", width="stretch")
             else:
                 st.page_link(item, width="stretch")
 page.run()

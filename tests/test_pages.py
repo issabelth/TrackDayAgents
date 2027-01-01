@@ -9,11 +9,12 @@ from streamlit.testing.v1 import AppTest
 from trackday import ui_common
 from trackday.config import get_settings
 from trackday.evaluation import golden_as_events
+from trackday.models import SeatAlert, WatchItem
 from trackday.storage.db import EventRepository
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ["poszukiwacz", "nawigator", "meteorolog", "terminy", "mapa", "zrodla", "tory", "raport", "o_agencie", "model",
-         "obserwowane", "weryfikacja"]
+         "obserwowane", "weryfikacja", "straznik"]
 
 
 @pytest.fixture
@@ -78,3 +79,14 @@ def test_verification_page_accepts_corrects_and_deletes(app):
     new = repo.get_event(c.id)
     assert new.name == "Poprawiona nazwa" and new.reported_at is None
     assert (new.price, new.price_pln, new.seats_left, new.groups) == (c.price, c.price_pln, c.seats_left, c.groups)
+
+
+def test_watched_page_shows_alerts_and_menu_counter(app):
+    repo = ui_common.get_repo(str(get_settings().db_path))
+    e = next(e for e in repo.list_events() if e.seats_left == 2)
+    repo.watch(WatchItem(event_id=e.id))
+    repo.add_alert(SeatAlert(event_id=e.id, kind="malo", seats_left=2, threshold=3))
+    app.switch_page("app_pages/obserwowane.py").run()
+    assert not app.exception, app.exception
+    assert any("zostało tylko: 2 wolne miejsca" in m.value for m in app.markdown)
+    assert len(app.dataframe) == 1
