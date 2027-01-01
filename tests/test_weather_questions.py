@@ -105,3 +105,9 @@ def test_city_without_track_name_uses_nearest_track(monkeypatch):
     assert any("przyjęto najbliższy tor Silesia Ring" in w for w in r.warnings)
     r, meteo = ask("jaka pogoda w Zakopanem 24 czerwca?", query(in_scope=False, city="Zakopane"), None, geo_at(49.299, 19.949))
     assert "Nie znam toru „Zakopane”" in r.message and "najbliższy to" in r.message and meteo.calls == []
+
+
+def test_weekend_is_counted_by_code():
+    rep, _ = ask("Jaka pogoda w weekend na Torze Poznań?",
+                 query(track="Tor Poznań", date_start="2027-01-07", date_end="2027-01-08"), ref=date(2027, 1, 1))
+    assert (rep.date_start, rep.date_end) == (date(2027, 1, 2), date(2027, 1, 3))

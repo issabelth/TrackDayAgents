@@ -13,8 +13,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from urllib.parse import urljoin
 
 from trackday.tools.normalize import Track, _fold, load_tracks
+from trackday.tools.security import same_site
 
 MAX_EVENT_DAYS = 14  # dłuższy zakres to raczej okres zapisów lub promocji niż torowanie
 
@@ -67,6 +69,9 @@ _VAGUE_RX = re.compile(
     r"\b(?:first|last|next)[ \t]+(?:weekend|saturday|sunday)", re.I)
 _NOISE_RX = re.compile(r"(?<![\d.,])(\d{2,3})[ \t]*db\b", re.I)
 _ACCOUNT_RX = re.compile(r"log-?in|logowanie|zaloguj|register|rejestracja|koszyk|basket|cart", re.I)
+# serwisy, do których linkuje też sam organizator (zapisy, media społecznościowe)
+_SHARED_SITE_RX = re.compile(r"//(?:[\w-]+\.)*(?:facebook|fb|instagram|youtube|youtu|tiktok|whatsapp|wa|google|goo|"
+                             r"forms|eventbrite|messenger)\.\w+", re.I)
 _SOLD_OUT_RX = re.compile(r"wyprzedan|brak (?:wolnych )?miejsc|sold[ -]?out|ausverkauft", re.I)
 
 
@@ -409,6 +414,23 @@ class PageDates:
     def near_links(self, p: PageDate) -> list[str]:
         """Linki z linii z datą i 4 następnych (bez wchodzenia w kolejny termin)."""
         return re.findall(r"\[link: ([^\]\s]+)\]", "\n".join(p.block.split("\n")[:5]))
+
+    def other_site_link(self, p: PageDate, base: str) -> str | None:
+        """Link do innej strony, gdy termin należy do kogoś innego („nasi znajomi organizują…”), inaczej None.
+
+        Tylko na stronach, których terminy mają zwykle własne podstrony: organizator, który wszystkie zapisy
+        prowadzi w obcym serwisie, dalej ma swoje terminy.
+        """
+        def links(q: PageDate) -> list[str]:
+            return [u for u in (urljoin(base, u) for u in self.near_links(q))
+                    if u.startswith(("http://", "https://")) and not _SHARED_SITE_RX.search(u)]
+
+        mine = links(p)
+        if not mine or any(same_site(u, base) for u in mine):
+            return None
+        others = [q for q in self.dates if (q.start, q.end) != (p.start, p.end)]
+        own = sum(any(same_site(u, base) for u in links(q)) for q in others)
+        return mine[0] if own >= 2 and 2 * own > len(others) else None
 
     def excerpt(self, p: PageDate) -> str:
         """Fragment strony o jednym terminie: dwie linie przed datą (bywa tam tytuł) i tekst do następnej daty."""

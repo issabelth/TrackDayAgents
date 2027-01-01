@@ -111,3 +111,26 @@ def question_days(question: str, ref: date) -> tuple[date, date] | None:
             add(int(m[1]) if m[1] else None, int(m[2]) if m[2] else None, (m[3] or "").lower(),
                 int(m[4]), int(m[5]), int(m[6]) if m[6] else None)
     return found[0] if len(found) == 1 else None
+
+
+_WEEKEND_RX = re.compile(r"\b(?:(?:w|na)\s+|(?=(?:ten|najblizsz\w+|nadchodzac\w+)\s))"
+                         r"(?:(?:ten|najblizsz\w+|nadchodzac\w+)\s+)?weekend\b")
+# inny niż najbliższy („w przyszły weekend”, „w weekend za dwa tygodnie”, „jaka była pogoda”) - decyduje model
+_OTHER_WEEKEND_RX = re.compile(r"\b(?:przyszl|nastepn|kolejn|ostatni|zeszl|minion|poprzedni|pierwsz|drug|trzeci|dlug|"
+                               r"swiat|wielkan|za\s+(?:\w+\s+)?(?:tydzien|tygodni))")
+_HOURS_NUMBER_RX = re.compile(r"\d+[.,]\d+\s*(?:h\b|godz)", re.I)
+
+
+def weekend_range(question: str, ref: date) -> tuple[date, date] | None:
+    """„w weekend” -> (sobota, niedziela) najbliższego weekendu; w sobotę i niedzielę - trwającego.
+
+    Liczy kod, bo lokalny model potrafi przepisać z kalendarza inne dni (np. czwartek i piątek). ``None``, gdy
+    pytanie podaje też miesiąc lub konkretny dzień albo chodzi o inny weekend.
+    """
+    folded = _fold(question)
+    if (not _WEEKEND_RX.search(folded) or _OTHER_WEEKEND_RX.search(folded) or _PAST_RX.search(question)
+            or _MONTH_RX.search(folded) or _ISO_RX.search(question)
+            or _NUMERIC_RX.search(_HOURS_NUMBER_RX.sub(" ", question))):
+        return None
+    saturday = ref - timedelta(days=1) if ref.weekday() == 6 else ref + timedelta(days=5 - ref.weekday())
+    return max(saturday, ref), saturday + timedelta(days=1)

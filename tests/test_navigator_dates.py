@@ -10,7 +10,7 @@ from test_navigator_agent import TODAY, FakeMaps, answer, make_agent, query
 from trackday.agents.navigator import expand_wawa, mentioned_days
 from trackday.models import NavigatorInput, TrackDayEvent
 from trackday.storage.db import EventRepository
-from trackday.tools.dates import date_range
+from trackday.tools.dates import date_range, weekend_range
 
 
 @pytest.mark.parametrize("start,end,year,text", [
@@ -101,3 +101,32 @@ def test_script_interruption_is_silent_only_under_debugger(monkeypatch):
     monkeypatch.setitem(sys.modules, "debugpy", object())
     run_app.quiet_debugger()
     assert ScriptRunner._maybe_handle_execution_control_request is not original
+
+
+NEW_YEAR = date(2027, 1, 1)  # piątek
+
+
+@pytest.mark.parametrize("text,ref,start,end", [
+    ("Chcę pojechać gdzieś blisko z Wrocławia w weekend", NEW_YEAR, date(2027, 1, 2), date(2027, 1, 3)),
+    ("Jakie torowania w najbliższy weekend?", date(2027, 1, 4), date(2027, 1, 9), date(2027, 1, 10)),
+    ("Co na weekend do 2,5 godziny od Krakowa?", NEW_YEAR, date(2027, 1, 2), date(2027, 1, 3)),
+    ("Gdzie w ten weekend?", date(2027, 1, 2), date(2027, 1, 2), date(2027, 1, 3)),
+    ("Gdzie w weekend?", date(2027, 1, 3), date(2027, 1, 3), date(2027, 1, 3)),
+])
+def test_weekend_range(text, ref, start, end):
+    assert weekend_range(text, ref) == (start, end)
+
+
+@pytest.mark.parametrize("text", [
+    "w przyszły weekend", "w weekend za dwa tygodnie", "w weekend 12-13.06", "w pierwszy weekend czerwca",
+    "na weekend majowy", "Jaka była pogoda w weekend?", "w weekendy", "jutro", "w długi weekend"])
+def test_other_weekends_are_left_to_model(text):
+    assert weekend_range(text, NEW_YEAR) is None
+
+
+def test_wrong_weekend_from_model_is_corrected():
+    """Błąd z testu N8: model przepisał z kalendarza czwartek i piątek."""
+    agent, _ = make_agent(query(origin="Warszawa", date_start="2027-01-07", date_end="2027-01-08"), answer())
+    rep = agent.run(NavigatorInput(question="Gdzie blisko z Warszawy w weekend?", reference_date=NEW_YEAR))
+    assert (rep.date_start, rep.date_end) == (date(2027, 1, 2), date(2027, 1, 3))
+    assert any("02-03.01.2027" in w for w in rep.warnings)
