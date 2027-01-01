@@ -18,6 +18,7 @@ import re
 import time
 import uuid
 from datetime import date, datetime
+from difflib import SequenceMatcher
 from typing import Callable
 
 from trackday.agents.base import BaseAgent
@@ -86,6 +87,7 @@ _ADVICE_RX = re.compile(r"\bwarto|\bkup(?:i|n|uj|ic)?\b|kupic|zakup|pospiesz|pol
                         r"nie zwlekaj|\bradz")
 _TREND_RX = re.compile(r"tempo|tempie|ubyw|dziennie|na dobe|na dzien|szybko")
 _CHANGE_RX = re.compile(r"uby[lw]|przyby|spad|zmniejsz|zmal|wzros|zwieksz|zwolni|mniej o|wiecej o|\bbyl[oay]?\b|z \d+ (?:do|na) \d+")
+_FREE_RX = re.compile(r"(?<!nie )\b(?:sa|jest|zostaly|pozostaly) (?:\w+ )?(?:woln|dostepn)")
 _SOLD_RX = re.compile(r"wyprzedan|brak (?:\w+ )?miejsc|nie ma (?:juz |zadnych |wolnych )*miejsc")
 
 
@@ -101,6 +103,22 @@ def mentioned(name: str, question: str, any_word: bool = False) -> bool:
     named = [w for w in _fold(name).split() if w not in ("tor", "grupa", "autodrom")]
     found = [w in words if len(w) < 3 else any(x.startswith(w[:3]) for x in words) for w in named]
     return any(found) if any_word else bool(found) and all(found)
+
+
+def named_organizers(question: str, organizers: list[str], min_ratio: float = 1.0) -> list[str]:
+    """Organizatorzy z bazy nazwani w pytaniu; spacje i łączniki bez znaczenia („crmoto” = „CR Moto”).
+
+    min_ratio < 1 dopuszcza literówki - tylko do potwierdzenia nazwy, którą podał model."""
+    words = _fold(question).split()
+    found = []
+    for o in organizers:
+        name = _fold(o).replace(" ", "")
+        size = len(_fold(o).split()) + 1  # nazwa bywa zapisana razem albo rozdzielona
+        windows = {"".join(words[i:i + n]) for i in range(len(words)) for n in range(1, size + 1)}
+        if name in windows or (min_ratio < 1 and len(name) >= 6 and any(
+                SequenceMatcher(None, name, w).ratio() >= min_ratio for w in windows)):
+            found.append(o)
+    return found
 
 
 def seats_text(n: int) -> str:
@@ -209,6 +227,15 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
             self._step(report, "resolve_track", f"Nieznany tor: {query.track}.", ok=False)
             return
         report.organizer = data.organizer or (query.organizer if query else None)
+        organizers = self.repository.distinct("organizer")
+        if report.organizer and report.organizer not in organizers:
+            if self._question_tracks(report.organizer):  # model wpisał tor w pole organizatora
+                report.organizer = None
+            else:
+                report.message = (f"Nie mam w bazie terminów organizatora „{report.organizer}”. Organizatorzy z terminami: "
+                                  f"{', '.join(organizers) or 'brak'}.")
+                self._step(report, "resolve_organizer", f"Nieznany organizator: {report.organizer}.", ok=False)
+                return
         report.group = data.group or (query.group if query else None)
         report.date_start = data.date_start or (_parse_date(query.date_start) if query else None)
         report.date_end = data.date_end or (_parse_date(query.date_end) if query and not data.date_start else None)
@@ -322,21 +349,26 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
     def _check_query(report: SeatReport, q: SeatQuery, question: str, organizers: list[str]) -> SeatQuery:
         """Model nie może dopisać niczego, czego nie ma w pytaniu; daty liczy kod, gdy tylko się da."""
         upd: dict = {}
+        found = named_organizers(question, organizers)
+        if not found and q.organizer:  # literówka: model podał organizatora z bazy, a w pytaniu jest podobna nazwa
+            found = [o for o in named_organizers(question, organizers, min_ratio=0.85) if same_organizer(o, q.organizer)]
         for name, label in (("track", "tor"), ("organizer", "organizatora"), ("group", "grupę")):
             value = getattr(q, name)
             if value and _fold(value) in ("", "null", "none", "brak"):  # mały model wpisuje „null” jako tekst
                 upd[name] = None
+            elif name == "organizer" and found:
+                continue
             elif value and not mentioned(value, question, any_word=name != "group"):  # „Brno”, „w Karliku”
                 report.warnings.append(f"Model podał {label} „{value}”, choć nie ma tego w pytaniu - pominięto.")
                 upd[name] = None
-        folded = f" {_fold(question)} "
-        found = next((o for o in organizers if f" {_fold(o)} " in folded), None)
         if found:
-            upd["organizer"] = found
+            upd["organizer"] = found[0]
+            if len(found) > 1:
+                report.warnings.append(f"Agent sprawdza jednego organizatora naraz - pokazano {found[0]}, "
+                                       f"pominięto: {', '.join(found[1:])}.")
         elif q.organizer and "organizer" not in upd:  # np. „Karlik” zamiast „Karlik Events”
-            upd["organizer"] = next((o for o in organizers if same_organizer(o, q.organizer)), None)
-            if upd["organizer"] is None:
-                report.warnings.append(f"Nie ma w bazie organizatora „{q.organizer}” - pominięto ten warunek.")
+            # nieznany zostaje w zapytaniu: _run odpowie, że go nie ma, zamiast pokazać terminy innych
+            upd["organizer"] = next((o for o in organizers if same_organizer(o, q.organizer)), q.organizer)
         if q.threshold is not None and not (1 <= q.threshold <= 100
                                             and re.search(rf"(?<!\d){q.threshold}\s+(?:\w+\s+)?miejsc", question)):
             upd["threshold"] = None
@@ -537,6 +569,12 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
         if low:
             text += f" Mało miejsc: {'; '.join(low[:MAX_LOW_IN_LEAD])}" + (
                 f" i {len(low) - MAX_LOW_IN_LEAD} kolejnych" if len(low) > MAX_LOW_IN_LEAD else "") + "."
+        # bez liczby, ale z opisem na stronie, np. „50% or more booked”
+        notes = [f"{date_range(i.date_start, i.date_end, year=False)} {i.track} „{i.note}”"
+                 for i in items if i.state == "brak_danych" and i.note]
+        if notes:
+            text += f" Opis na stronie: {'; '.join(notes[:MAX_LOW_IN_LEAD])}" + (
+                f" i {len(notes) - MAX_LOW_IN_LEAD} kolejnych" if len(notes) > MAX_LOW_IN_LEAD else "") + "."
         return text
 
     def _comment(self, report: SeatReport) -> SeatAnswer | None:
@@ -610,6 +648,8 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
         prices = {float(re.sub(r"[ .](?=\d{3})", "", p).replace(",", ".")) for p in _PRICE_RX.findall(sentence)}
         if prices - {i.price for i in items}:
             return "cena spoza danych"
+        if _FREE_RX.search(folded) and all(i.state == "brak_danych" for i in items):
+            return "strona nie podaje liczby miejsc"
         if _SOLD_RX.search(folded) and not any(i.state == "wyprzedane" or i.trend.sold_out_on for i in items):
             if not re.search(r"\bzad(?:en|ne|na)\b|nie (?:jest|sa|zostal)", folded):
                 return "zdanie o wyprzedaniu niezgodne z danymi"
