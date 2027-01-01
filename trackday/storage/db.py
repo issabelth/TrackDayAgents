@@ -11,7 +11,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
-from trackday.models import GeoPoint, ScoutReport, Source, TrackDayEvent, TrackDef
+from trackday.models import (EventVariant, GeoPoint, ScoutReport, SeatAlert, Source, TrackDayEvent, TrackDef,
+                             WatchItem)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -37,6 +38,36 @@ CREATE TABLE IF NOT EXISTS seat_history (
     checked_at  TEXT NOT NULL,
     seats_left  INTEGER,
     PRIMARY KEY (event_id, checked_at)
+);
+
+-- Historia miejsc na poziomie wyboru (sesja × grupa) - dla terminów ze sklepów z wariantami
+CREATE TABLE IF NOT EXISTS choice_history (
+    event_id    TEXT NOT NULL,
+    choice      TEXT NOT NULL,
+    checked_at  TEXT NOT NULL,
+    seats_left  INTEGER,
+    PRIMARY KEY (event_id, choice, checked_at)
+);
+
+-- Obserwowane terminy Strażnika Miejsc; choice = '' oznacza cały termin
+CREATE TABLE IF NOT EXISTS watchlist (
+    event_id    TEXT NOT NULL,
+    choice      TEXT NOT NULL DEFAULT '',
+    threshold   INTEGER NOT NULL,
+    added_at    TEXT NOT NULL,
+    last_seats  INTEGER,                  -- liczba miejsc przy ostatnim sprawdzeniu przez Strażnika
+    PRIMARY KEY (event_id, choice)
+);
+
+CREATE TABLE IF NOT EXISTS alerts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id    TEXT NOT NULL,
+    choice      TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL,
+    seats_left  INTEGER NOT NULL,
+    threshold   INTEGER NOT NULL,
+    created_at  TEXT NOT NULL,
+    read_at     TEXT
 );
 
 CREATE TABLE IF NOT EXISTS runs (
@@ -104,6 +135,13 @@ def _event_from_row(row: tuple) -> TrackDayEvent:
         "first_seen": datetime.fromisoformat(first), "last_seen": datetime.fromisoformat(last),
         "missing_since": datetime.fromisoformat(missing) if missing else None,
         "reported_at": datetime.fromisoformat(reported) if reported else None})
+
+
+def _save_choices(c: sqlite3.Connection, event_id: str, at: datetime, variants: list[EventVariant]) -> None:
+    from trackday.tools.seats import choice_label
+
+    c.executemany("INSERT OR REPLACE INTO choice_history VALUES (?,?,?,?)",
+                  [(event_id, choice_label(v), at.isoformat(), v.seats_left) for v in variants])
 
 
 class EventRepository:
@@ -213,6 +251,7 @@ class EventRepository:
                 )
                 c.execute("INSERT OR REPLACE INTO seat_history VALUES (?,?,?)",
                           (new.id, now.isoformat(), new.seats_left))
+                _save_choices(c, new.id, now, new.variants)
         return res
 
     def save_run(self, report: ScoutReport) -> UpsertResult:
@@ -277,7 +316,8 @@ class EventRepository:
     def clear(self) -> None:
         """Usuwa zebrane terminy i przebiegi agenta. Lista źródeł zostaje."""
         with self._conn() as c:
-            c.executescript("DELETE FROM seat_history; DELETE FROM events; DELETE FROM runs;")
+            c.executescript("DELETE FROM seat_history; DELETE FROM choice_history; DELETE FROM watchlist; "
+                            "DELETE FROM alerts; DELETE FROM events; DELETE FROM runs;")
 
     # ---------------------------------------------------------------- źródła
     def list_sources(self) -> list[Source]:
@@ -431,6 +471,79 @@ class EventRepository:
         with self._conn() as c:
             return list(c.execute("SELECT checked_at, seats_left FROM seat_history WHERE event_id=? "
                                   "ORDER BY checked_at", (event_id,)))
+
+    # ---------------------------------------------------------- miejsca (Agent 4)
+    def choice_history(self, event_id: str, choice: str = "") -> list[tuple[datetime, int | None]]:
+        """Odczyty liczby miejsc wyboru; pusty ``choice`` - całego terminu."""
+        with self._conn() as c:
+            rows = c.execute("SELECT checked_at, seats_left FROM choice_history WHERE event_id=? AND choice=? "
+                             "ORDER BY checked_at", (event_id, choice)) if choice else \
+                c.execute("SELECT checked_at, seats_left FROM seat_history WHERE event_id=? ORDER BY checked_at",
+                          (event_id,))
+            return [(datetime.fromisoformat(t), n) for t, n in rows]
+
+    def record_seats(self, event_id: str, seats_left: int | None, variants: list[EventVariant] | None = None,
+                     seats_total: int | None = None, note: str | None = None, at: datetime | None = None) -> None:
+        """Zapisuje odczyt Strażnika: nowa liczba miejsc w terminie i wpis w historii. Pozostałych pól nie zmienia."""
+        now = (at or datetime.now()).replace(microsecond=0)
+        with self._conn() as c:
+            row = c.execute("SELECT data FROM events WHERE id=? AND deleted_at IS NULL", (event_id,)).fetchone()
+            if row is None:
+                return
+            upd: dict = {"seats_left": seats_left, "availability_note": note}
+            if seats_total is not None:
+                upd["seats_total"] = seats_total
+            if variants:
+                upd["variants"] = variants
+            new = TrackDayEvent.model_validate_json(row[0]).model_copy(update=upd)
+            c.execute("UPDATE events SET seats_left=?, data=? WHERE id=?", (seats_left, new.model_dump_json(), event_id))
+            c.execute("INSERT OR REPLACE INTO seat_history VALUES (?,?,?)", (event_id, now.isoformat(), seats_left))
+            _save_choices(c, event_id, now, variants or [])
+
+    def watch(self, item: WatchItem) -> None:
+        """Dodaje do obserwowanych albo zmienia próg już obserwowanego."""
+        with self._conn() as c:
+            c.execute("""INSERT INTO watchlist (event_id, choice, threshold, added_at, last_seats) VALUES (?,?,?,?,?)
+                         ON CONFLICT(event_id, choice) DO UPDATE SET threshold=excluded.threshold, last_seats=NULL""",
+                      (item.event_id, item.choice, item.threshold, item.added_at.isoformat(timespec="seconds"),
+                       item.last_seats))
+
+    def unwatch(self, event_id: str, choice: str = "") -> None:
+        with self._conn() as c:
+            c.execute("DELETE FROM watchlist WHERE event_id=? AND choice=?", (event_id, choice))
+
+    def set_watch_seats(self, event_id: str, choice: str, seats_left: int) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE watchlist SET last_seats=? WHERE event_id=? AND choice=?", (seats_left, event_id, choice))
+
+    def list_watched(self) -> list[WatchItem]:
+        """Obserwowane terminy, które są jeszcze w bazie (bez usuniętych przez użytkownika)."""
+        with self._conn() as c:
+            return [WatchItem(event_id=e, choice=ch, threshold=t, added_at=datetime.fromisoformat(a), last_seats=n)
+                    for e, ch, t, a, n in c.execute(
+                        """SELECT w.event_id, w.choice, w.threshold, w.added_at, w.last_seats FROM watchlist w
+                           JOIN events e ON e.id = w.event_id AND e.deleted_at IS NULL
+                           ORDER BY e.date_start, e.track, w.choice""")]
+
+    def add_alert(self, a: SeatAlert) -> SeatAlert:
+        with self._conn() as c:
+            cur = c.execute("INSERT INTO alerts (event_id, choice, kind, seats_left, threshold, created_at) "
+                            "VALUES (?,?,?,?,?,?)", (a.event_id, a.choice, a.kind, a.seats_left, a.threshold,
+                                                     a.created_at.isoformat(timespec="seconds")))
+            return a.model_copy(update={"id": cur.lastrowid})
+
+    def list_alerts(self, unread_only: bool = False, limit: int = 50) -> list[SeatAlert]:
+        with self._conn() as c:
+            return [SeatAlert(id=i, event_id=e, choice=ch, kind=k, seats_left=n, threshold=t,
+                              created_at=datetime.fromisoformat(a), read_at=datetime.fromisoformat(r) if r else None)
+                    for i, e, ch, k, n, t, a, r in c.execute(
+                        "SELECT id, event_id, choice, kind, seats_left, threshold, created_at, read_at FROM alerts "
+                        + ("WHERE read_at IS NULL " if unread_only else "") + "ORDER BY id DESC LIMIT ?", (limit,))]
+
+    def mark_alerts_read(self) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE alerts SET read_at=? WHERE read_at IS NULL",
+                      (datetime.now().isoformat(timespec="seconds"),))
 
 
 def _on_weekdays(ev: TrackDayEvent, weekdays: set[int]) -> bool:
