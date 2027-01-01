@@ -10,7 +10,8 @@ import streamlit as st
 
 from trackday.ui_theme import theme_css
 
-st.set_page_config(page_title="TrackDay Agents", page_icon="🏍️", layout="wide")
+st.set_page_config(page_title="TrackDay Agents", page_icon="🏍️", layout="wide",
+                   initial_sidebar_state=330)  # szerokość menu: najdłuższa pozycja w jednym wierszu
 
 
 def pg(name: str, title: str, icon: str, url: str | None = None, **kwargs) -> st.Page:
@@ -50,11 +51,15 @@ MENU_CSS = """<style>
 .st-key-menu [data-testid="stExpander"] summary {padding: 0.25rem 0.5rem; min-height: 0;}
 .st-key-menu [data-testid="stExpanderDetails"] {padding: 0.25rem 0 0.25rem 1.25rem;}
 .st-key-menu [data-testid="stExpanderDetails"] [data-testid="stVerticalBlock"] {gap: 0.25rem;}
+.st-key-menu p, .st-key-menu [data-testid="stIconMaterial"] {font-size: 1.1rem; line-height: 1.5rem;}
+.st-key-menu [data-testid="stElementContainer"] {margin: 0;}
+.st-key-menu a {height: auto; min-height: 2rem; padding: 0.25rem 0.5rem;}
+.st-key-menu a span, .st-key-menu a p {white-space: normal; overflow: visible;}
 </style>"""
 st.html(theme_css())
 with st.sidebar:
     st.html(MENU_CSS)
-    st.markdown("### 🏍️ TrackDay Agents")
+    st.markdown("## 🏍️ TrackDay Agents")
     with st.container(key="menu", gap="xxsmall"):
         for item in MENU:
             if isinstance(item, tuple):
