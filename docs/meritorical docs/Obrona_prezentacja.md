@@ -9,6 +9,20 @@
 - **Trzymanie się roli:** nie odpowiada na pytania o pogodę czy zakup, bo to zadania innych agentów.
 - **Potoczne nazwy:** „Wawa” i „z Wawy” w pytaniu o dojazd oznaczają Warszawę (reguła w kodzie).
 
+## Strażnik Miejsc (nowy agent, Lab 5)
+
+- **Wolne miejsca:** mówi, ile miejsc zostało w terminie i w każdej grupie, oraz podaje cenę.
+- **Aktualne dane:** wchodzi na strony organizatorów w chwili pytania. Gdy strona nie działa, pokazuje dane z bazy i o tym informuje.
+- **Tempo ubywania:** porównuje kolejne odczyty, rysuje wykres i szacuje, kiedy termin się wyprzeda. To prosty szacunek.
+- **Podział pracy:** model rozumie pytanie i pisze komentarz, a miejsca odczytuje i liczy kod.
+- **Kontrola odpowiedzi:** kod usuwa zdania modelu z liczbą, datą lub ceną spoza danych.
+- **Nie zgaduje:** gdy strona nie podaje liczby miejsc, pisze to wprost i cytuje opis, np. „50% or more booked”.
+- **Trzymanie się roli:** pytanie o pogodę czy dojazd odrzuca i wskazuje właściwego agenta. Nie doradza zakupu.
+- **Niejasne pytanie:** prosi o doprecyzowanie toru, organizatora albo daty.
+- **Nazwy organizatorów:** „crmoto” i „CR Moto” to to samo; przy nieznanym organizatorze podaje listę znanych.
+- **Różnica względem Poszukiwacza:** Poszukiwacz znajduje terminy, a Strażnik pilnuje miejsc w już znalezionych.
+- **Testy:** 22/22 zadań dla czterech agentów z prawdziwym modelem.
+
 ## Obserwowanie terminów (Strażnik Miejsc, Lab 5)
 
 - **Jeden termin:** przycisk „Obserwuj” w szczegółach terminu; można wybrać cały termin albo konkretne grupy, np. żółtą.
