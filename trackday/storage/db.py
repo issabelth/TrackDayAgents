@@ -156,6 +156,9 @@ class EventRepository:
             for col in ("missing_since", "reported_at", "corrections", "deleted_at"):
                 if col not in cols:  # baza z wcześniejszej wersji aplikacji
                     c.execute(f"ALTER TABLE events ADD COLUMN {col} TEXT")
+            for table, col in (("watchlist", "last_note"), ("alerts", "note")):
+                if col not in {r[1] for r in c.execute(f"PRAGMA table_info({table})")}:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
@@ -503,41 +506,46 @@ class EventRepository:
     def watch(self, item: WatchItem) -> None:
         """Dodaje do obserwowanych albo zmienia próg już obserwowanego."""
         with self._conn() as c:
-            c.execute("""INSERT INTO watchlist (event_id, choice, threshold, added_at, last_seats) VALUES (?,?,?,?,?)
+            c.execute("""INSERT INTO watchlist (event_id, choice, threshold, added_at, last_seats, last_note)
+                         VALUES (?,?,?,?,?,?)
                          ON CONFLICT(event_id, choice) DO UPDATE SET threshold=excluded.threshold, last_seats=NULL""",
                       (item.event_id, item.choice, item.threshold, item.added_at.isoformat(timespec="seconds"),
-                       item.last_seats))
+                       item.last_seats, item.last_note))
 
     def unwatch(self, event_id: str, choice: str = "") -> None:
         with self._conn() as c:
             c.execute("DELETE FROM watchlist WHERE event_id=? AND choice=?", (event_id, choice))
 
-    def set_watch_seats(self, event_id: str, choice: str, seats_left: int) -> None:
+    def set_watch_seats(self, event_id: str, choice: str, seats_left: int | None, note: str | None = None) -> None:
         with self._conn() as c:
-            c.execute("UPDATE watchlist SET last_seats=? WHERE event_id=? AND choice=?", (seats_left, event_id, choice))
+            c.execute("UPDATE watchlist SET last_seats=?, last_note=? WHERE event_id=? AND choice=?",
+                      (seats_left, note, event_id, choice))
 
     def list_watched(self) -> list[WatchItem]:
         """Obserwowane terminy, które są jeszcze w bazie (bez usuniętych przez użytkownika)."""
         with self._conn() as c:
-            return [WatchItem(event_id=e, choice=ch, threshold=t, added_at=datetime.fromisoformat(a), last_seats=n)
-                    for e, ch, t, a, n in c.execute(
-                        """SELECT w.event_id, w.choice, w.threshold, w.added_at, w.last_seats FROM watchlist w
+            return [WatchItem(event_id=e, choice=ch, threshold=t, added_at=datetime.fromisoformat(a), last_seats=n,
+                              last_note=note)
+                    for e, ch, t, a, n, note in c.execute(
+                        """SELECT w.event_id, w.choice, w.threshold, w.added_at, w.last_seats, w.last_note
+                           FROM watchlist w
                            JOIN events e ON e.id = w.event_id AND e.deleted_at IS NULL
                            ORDER BY e.date_start, e.track, w.choice""")]
 
     def add_alert(self, a: SeatAlert) -> SeatAlert:
         with self._conn() as c:
-            cur = c.execute("INSERT INTO alerts (event_id, choice, kind, seats_left, threshold, created_at) "
-                            "VALUES (?,?,?,?,?,?)", (a.event_id, a.choice, a.kind, a.seats_left, a.threshold,
-                                                     a.created_at.isoformat(timespec="seconds")))
+            cur = c.execute("INSERT INTO alerts (event_id, choice, kind, seats_left, threshold, created_at, note) "
+                            "VALUES (?,?,?,?,?,?,?)",
+                            (a.event_id, a.choice, a.kind, -1 if a.seats_left is None else a.seats_left,  # -1: bez liczby
+                             a.threshold, a.created_at.isoformat(timespec="seconds"), a.note))
             return a.model_copy(update={"id": cur.lastrowid})
 
     def list_alerts(self, unread_only: bool = False, limit: int = 50) -> list[SeatAlert]:
         with self._conn() as c:
-            return [SeatAlert(id=i, event_id=e, choice=ch, kind=k, seats_left=n, threshold=t,
+            return [SeatAlert(id=i, event_id=e, choice=ch, kind=k, seats_left=None if n < 0 else n, threshold=t, note=note,
                               created_at=datetime.fromisoformat(a), read_at=datetime.fromisoformat(r) if r else None)
-                    for i, e, ch, k, n, t, a, r in c.execute(
-                        "SELECT id, event_id, choice, kind, seats_left, threshold, created_at, read_at FROM alerts "
+                    for i, e, ch, k, n, t, a, r, note in c.execute(
+                        "SELECT id, event_id, choice, kind, seats_left, threshold, created_at, read_at, note FROM alerts "
                         + ("WHERE read_at IS NULL " if unread_only else "") + "ORDER BY id DESC LIMIT ?", (limit,))]
 
     def mark_alerts_read(self) -> None:

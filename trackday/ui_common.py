@@ -16,6 +16,7 @@ from trackday.models import TrackDayEvent
 from trackday.sources import load_sources
 from trackday.storage.db import EventRepository
 from trackday.tools.normalize import default_track_defs
+from trackday.ui_seats import watch_button
 
 
 @st.cache_resource
@@ -208,6 +209,7 @@ def event_details(e: TrackDayEvent, report: bool = True) -> None:
                      icon=":material/event_seat:", query_params={"termin": e.id},
                      help="Otwiera stronę Strażnika Miejsc z tym terminem.")
         if report:
+            watch_button(e, get_repo(str(get_settings().db_path)))
             report_button(e)
     if e.first_seen and e.last_seen:
         st.caption(f"W bazie od {e.first_seen:%d.%m.%Y %H:%M} · ostatnio potwierdzony na stronie "

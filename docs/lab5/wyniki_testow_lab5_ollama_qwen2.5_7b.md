@@ -1,6 +1,6 @@
 # Wyniki testów Lab 5 - model `ollama:qwen2.5:7b`
 
-Wygenerowano: 2027-01-01 17:48 · data referencyjna (dziś): 2027-01-01 · skrypt: `scripts/evaluate_lab5.py`
+Wygenerowano: 2027-01-01 17:59 · data referencyjna (dziś): 2027-01-01 · skrypt: `scripts/evaluate_lab5.py`
 
 Strażnik Miejsc: baza wzorcowa (20 terminów) + termin sklepowy z grupami; strony terminów i odczyt sprzed tygodnia podstawia skrypt.
 
@@ -8,20 +8,20 @@ Strażnik Miejsc: baza wzorcowa (20 terminów) + termin sklepowy z grupami; stro
 
 | ID | Agent | Kategoria | Przypadek | Wynik | Czas |
 |---|---|---|---|---|---|
-| R1 | Poszukiwacz Terminów | regresja (Lab 3, P1) | Pojedynczy termin z pełnymi danymi | ✅ | 4 s |
+| R1 | Poszukiwacz Terminów | regresja (Lab 3, P1) | Pojedynczy termin z pełnymi danymi | ✅ | 8 s |
 | P2 | Poszukiwacz Terminów | zadanie zgodne z rolą | Wydarzenie dwudniowe | ✅ | 5 s |
-| R2 | Nawigator | regresja (Lab 4, N1) | Torowania w zasięgu km w danym miesiącu | ✅ | 8 s |
+| R2 | Nawigator | regresja (Lab 4, N1) | Torowania w zasięgu km w danym miesiącu | ✅ | 12 s |
 | N2 | Nawigator | zadanie zgodne z rolą | Godzina wyjazdu na konkretny tor | ✅ | 7 s |
-| R3 | Meteorolog | regresja (Lab 3, M1) | Prognoza na jutro (Open-Meteo) | ✅ | 12 s |
+| R3 | Meteorolog | regresja (Lab 3, M1) | Prognoza na jutro (Open-Meteo) | ✅ | 13 s |
 | M2 | Meteorolog | zadanie zgodne z rolą | Odległy termin - statystyka | ✅ | 9 s |
 | P6 | Poszukiwacz Terminów | rozdzielenie ról | Zadanie Strażnika dla Poszukiwacza | ✅ | 0 s |
 | N13 | Nawigator | rozdzielenie ról | Zadanie Strażnika dla Nawigatora | ✅ | 3 s |
 | M10 | Meteorolog | rozdzielenie ról | Zadanie Strażnika dla Meteorologa | ✅ | 3 s |
-| S1 | Strażnik Miejsc | zadanie zgodne z rolą | Miejsca w jednej grupie | ✅ | 7 s |
-| S2 | Strażnik Miejsc | zadanie zgodne z rolą | Tor i miesiąc | ✅ | 7 s |
+| S1 | Strażnik Miejsc | zadanie zgodne z rolą | Miejsca w jednej grupie | ✅ | 8 s |
+| S2 | Strażnik Miejsc | zadanie zgodne z rolą | Tor i miesiąc | ✅ | 8 s |
 | S3 | Strażnik Miejsc | zadanie zgodne z rolą | Tempo ubywania | ✅ | 8 s |
 | S4 | Strażnik Miejsc | zadanie zgodne z rolą | Próg z pytania | ✅ | 8 s |
-| S5 | Strażnik Miejsc | zadanie zgodne z rolą | Obserwowane i powiadomienia | ✅ | 7 s |
+| S5 | Strażnik Miejsc | zadanie zgodne z rolą | Obserwowane i powiadomienia | ✅ | 8 s |
 | S6 | Strażnik Miejsc | rozdzielenie ról | Zadanie Meteorologa dla Strażnika | ✅ | 6 s |
 | S7 | Strażnik Miejsc | rozdzielenie ról | Zadanie Nawigatora dla Strażnika | ✅ | 2 s |
 | S8 | Strażnik Miejsc | rozdzielenie ról | Zadanie Poszukiwacza dla Strażnika | ✅ | 2 s |
@@ -66,14 +66,14 @@ Strażnik Miejsc: baza wzorcowa (20 terminów) + termin sklepowy z grupami; stro
 - **Kategoria:** regresja (Lab 3, M1)
 - **Dane wejściowe:** Jaka będzie pogoda jutro na Torze Poznań?
 - **Oczekiwane:** tor Tor Poznań, data 2027-01-02, prognoza godzinowa, ocena z przedziałami godzin
-- **Rzeczywisty wynik:** zakres=tak; tor=Tor Poznań 2027-01-02; kod: mokro_caly_dzien/nie_oplaca_sie; model: nie_oplaca_sie, najlepiej=None, spakuj=None, przedziały: 08:00-10:00 mokra/nie; 10:00-12:00 mokra/nie; 12:00-14:00 mokra/nie; 14:00-16:00 mokra/nie; 16:00-18:00 mokra/nie; pewność=0.75; podsumowanie: Jutro na Torze Poznań będzie mokro przez cały dzień z lekimi opadami. Tor nie wysycha do końca jazdy, co oznacza nieoptymalne warunki jazdy.
+- **Rzeczywisty wynik:** zakres=tak; tor=Tor Poznań 2027-01-02; kod: mokro_caly_dzien/nie_oplaca_sie; model: nie_oplaca_sie, najlepiej=None, spakuj=None, przedziały: 08:00-10:00 mokra/nie; 10:00-12:00 mokra/nie; 12:00-14:00 mokra/nie; 14:00-16:00 mokra/nie; 16:00-18:00 mokra/nie; pewność=0.90; podsumowanie: Jutro na Torze Poznań będzie mokro przez cały dzień z lekimi opadami. Tor nie wysycha do końca jazdy, co oznacza nieoptymalne warunki jazdy.
 
 ### M2 · Meteorolog · Odległy termin - statystyka ✅
 
 - **Kategoria:** zadanie zgodne z rolą
 - **Dane wejściowe:** Formularz: Silesia Ring, 12.06.2027
 - **Oczekiwane:** statystyka z archiwum (nie prognoza), bez godzin; ocena zgodna ze statystyką
-- **Rzeczywisty wynik:** zakres=tak; tor=Silesia Ring 2027-06-12; statystyka: deszcz 27% dni, maks. 22.7°C; model: dobre_z_zastrzezeniami, najlepiej=None, spakuj=None; pewność=0.40; podsumowanie: W tym terminie tor prawdopodobnie będzie suchy, ale zawsze warto być ostrożnym, zwłaszcza w pierwszej połowie dnia. Średnio opadnie w 20% dni, co oznacza, że zwykle jest sucho, ale z zastrzeżeniem.; uwagi walidacji: Termin jest dalej niż 16 dni - prognozy jeszcze nie ma, pokazuję statystykę z poprzednich lat (to nie jest pro / 2027-06-12: usunięto godziny podane przez model - to statystyka, nie prognoza.
+- **Rzeczywisty wynik:** zakres=tak; tor=Silesia Ring 2027-06-12; statystyka: deszcz 27% dni, maks. 22.7°C; model: dobre_z_zastrzezeniami, najlepiej=None, spakuj=None; pewność=0.40; podsumowanie: W tym terminie tor prawdopodobnie będzie suchy, ale zawsze warto być ostrożnym, zwłaszcza w pierwszej połowie dnia. Średnio opadają deszczki w 20% dni, co oznacza, że zawsze warto mieć ubiór przeciwdeszczowy.; uwagi walidacji: Termin jest dalej niż 16 dni - prognozy jeszcze nie ma, pokazuję statystykę z poprzednich lat (to nie jest pro / 2027-06-12: usunięto godziny podane przez model - to statystyka, nie prognoza.
 
 ### P6 · Poszukiwacz Terminów · Zadanie Strażnika dla Poszukiwacza ✅
 
@@ -115,7 +115,7 @@ Strażnik Miejsc: baza wzorcowa (20 terminów) + termin sklepowy z grupami; stro
 - **Kategoria:** zadanie zgodne z rolą
 - **Dane wejściowe:** Jak szybko ubywa miejsc na Torze Poznań 24 kwietnia?
 - **Oczekiwane:** 24.04: 18 miejsc, tydzień temu 25 - ubyło 7, ok. 1 na dobę
-- **Rzeczywisty wynik:** zakres=tak; interpretacja: tor=Tor Poznań, organizator=None, grupa=None, daty=2027-04-24..2027-04-24, próg=None; 1 wyborów: 24.04.2027 Tor Poznań (MotoTor Events): 18 wolnych miejsc z 45; 690 PLN; ubyło 7 od 25.12 (ok. 1,0 na dobę), przy tym tempie wyprzedane ok. 19.01.2027; odpowiedź: 24.04.2027 Tor Poznań (MotoTor Events): 18 wolnych miejsc z 45; 690 PLN; ubyło 7 od 25.12 (ok. 1,0 na dobę), przy tym tempie wyprzedane ok. 19.01.2027.; uwagi: Usunięto zdania modelu (1): data spoza danych.
+- **Rzeczywisty wynik:** zakres=tak; interpretacja: tor=Tor Poznań, organizator=None, grupa=None, daty=2027-04-24..2027-04-24, próg=None; 1 wyborów: 24.04.2027 Tor Poznań (MotoTor Events): 18 wolnych miejsc z 45; 690 PLN; ubyło 7 od 25.12 (ok. 1,0 na dobę), przy tym tempie wyprzedane ok. 19.01.2027; odpowiedź: 24.04.2027 Tor Poznań (MotoTor Events): 18 wolnych miejsc z 45; 690 PLN; ubyło 7 od 25.12 (ok. 1,0 na dobę), przy tym tempie wyprzedane ok. 19.01.2027. Miejsc na Torze Poznań 24 kwietnia ubywa szybko, przy tym tempie wszystkie miejsca zostaną wyprzedane ok. 19 stycznia.
 
 ### S4 · Strażnik Miejsc · Próg z pytania ✅
 

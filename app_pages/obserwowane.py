@@ -1,12 +1,15 @@
 """Obserwowane / Powiadomienia - lista terminów pilnowanych przez Agenta 4 (Strażnik Miejsc)."""
 
+from datetime import date
+
 import streamlit as st
 
 from trackday.agents.seats import SeatGuardAgent
 from trackday.config import get_settings
 from trackday.models import SeatInput
+from trackday.tools.dates import date_range
 from trackday.ui_common import get_repo
-from trackday.ui_seats import alert_text, history_chart, seat_rows
+from trackday.ui_seats import alert_text, history_chart, seat_rows, watch_form
 
 settings = get_settings()
 repo = get_repo(str(settings.db_path))
@@ -21,7 +24,7 @@ def stop_watching() -> None:
 
 st.title("Obserwowane / Powiadomienia")
 st.caption(":violet-badge[:material/event_seat: Agent 4 · Strażnik Miejsc] Pilnuje wybranych terminów i grup. "
-           "Powiadomienie pojawia się, gdy miejsc jest mniej niż próg, gdy termin się wyprzeda albo gdy miejsce się zwolni.")
+           "Powiadomienie pojawia się, gdy miejsc jest mniej niż próg, gdy termin się wyprzeda, gdy miejsce się zwolni albo gdy zmieni się opis na stronie.")
 
 watched = repo.list_watched()
 if st.button("Sprawdź teraz", type="primary", icon=":material/refresh:", disabled=not watched,
@@ -53,9 +56,18 @@ if any(a.read_at is None for a in alerts):
     st.button("Oznacz jako przeczytane", icon=":material/done_all:", on_click=repo.mark_alerts_read)
 
 st.subheader("Obserwowane terminy")
+with st.expander("Dodaj termin do obserwowanych", icon=":material/add_alert:", key="watch_add"):
+    upcoming = {e.id: e for e in repo.list_events(date_from=date.today(), hide_missing=True)}
+    picked = st.selectbox(
+        "Termin", list(upcoming), index=None, key="watch_event", placeholder="Wpisz tor, datę lub organizatora",
+        format_func=lambda i: " · ".join(x for x in (
+            date_range(upcoming[i].date_start, upcoming[i].date_end), upcoming[i].start_time, upcoming[i].track,
+            upcoming[i].name, upcoming[i].organizer) if x))
+    if picked:
+        watch_form(upcoming[picked], repo, f"add_{picked}")
 if not watched:
-    st.info("Nie obserwujesz jeszcze żadnego terminu. Sprawdź miejsca u Strażnika i wybierz „Obserwuj” przy terminie "
-            "lub grupie.", icon=":material/visibility:")
+    st.info("Nie obserwujesz jeszcze żadnego terminu. Wybierz „Obserwuj” w szczegółach terminu (Terminy), dodaj "
+            "go powyżej albo zapytaj Strażnika.", icon=":material/visibility:")
     st.page_link("app_pages/straznik.py", label="Otwórz Strażnika Miejsc", icon=":material/event_seat:")
 else:
     # same dane z bazy: bez stron, bez modelu i bez zapisywania powiadomień

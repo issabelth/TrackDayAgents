@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
 from trackday.agents.seats import seats_text, trend_text
-from trackday.models import SEAT_LABELS, SeatAlert, SeatStatus
+from trackday.models import SEAT_LABELS, SeatAlert, SeatStatus, TrackDayEvent, WatchItem
+from trackday.sources import is_facebook_url
 from trackday.storage.db import EventRepository
 from trackday.tools.dates import date_range
+from trackday.tools.seats import DEFAULT_THRESHOLD, choice_label
 
 STATE_ICONS = {"wolne": "🟢", "malo": "🟠", "wyprzedane": "🔴", "brak_danych": "⚪"}
 
@@ -19,6 +21,8 @@ STATE_ICONS = {"wolne": "🟢", "malo": "🟠", "wyprzedane": "🔴", "brak_dany
 def alert_text(a: SeatAlert, repo: EventRepository) -> str:
     e = repo.get_event(a.event_id)
     where = f"{date_range(e.date_start, e.date_end)} {e.track} ({e.organizer})" if e else "termin usunięty z bazy"
+    if a.kind == "opis":
+        return f"**{where}**" + (f", {a.choice}" if a.choice else "") + f" - nowy opis na stronie: „{a.note}”"
     what = {"malo": f"zostało tylko: {seats_text(a.seats_left)} (próg: mniej niż {a.threshold})",
             "wyprzedane": "wyprzedane",
             "zwolnione": f"zwolniło się miejsce: {seats_text(a.seats_left)}"}[a.kind]
@@ -56,3 +60,74 @@ def history_chart(items: list[SeatStatus], repo: EventRepository) -> None:
         st.altair_chart(chart.properties(height=340), alt="Zmiana liczby wolnych miejsc w kolejnych odczytach")
     else:
         st.caption("Wykres zmian pojawi się, gdy odczyty obejmą co najmniej godzinę.")
+
+
+WHOLE = "Cały termin"
+
+
+def _save_watch(event_id: str, repo: EventRepository, key: str) -> None:
+    """Zapisuje wybór z formularza: dodaje nowe, zmienia próg, usuwa odznaczone."""
+    e = repo.get_event(event_id)
+    if e is None:
+        return
+    chosen = st.session_state.get(f"{key}_what", [WHOLE])
+    threshold = int(st.session_state[f"{key}_limit"])
+    now = {"": (e.seats_left, e.availability_note)} | {
+        choice_label(v): (v.seats_left, v.availability_note) for v in e.variants}
+    old = {w.choice: w for w in repo.list_watched() if w.event_id == event_id}
+    wanted = {"" if c == WHOLE else c for c in chosen}
+    for choice in old.keys() - wanted:
+        repo.unwatch(event_id, choice)
+    for choice in wanted:
+        if choice not in old or old[choice].threshold != threshold:
+            seats, note = now.get(choice, (None, None))
+            repo.watch(WatchItem(event_id=event_id, choice=choice, threshold=threshold, last_seats=seats, last_note=note))
+    st.session_state[f"{key}_msg"] = "Zapisano obserwowanie."
+
+
+def _stop_watch(event_id: str, repo: EventRepository, key: str) -> None:
+    for w in repo.list_watched():
+        if w.event_id == event_id:
+            repo.unwatch(event_id, w.choice)
+    st.session_state[f"{key}_msg"] = "Termin nie jest już obserwowany."
+
+
+def watch_form(e: TrackDayEvent, repo: EventRepository, key: str) -> None:
+    """Co obserwować (cały termin albo wybrane sesje i grupy) i od ilu miejsc powiadamiać."""
+    # komunikat tutaj, a nie w on_click: w oknie dialogowym Streamlit nie wspiera elementów z funkcji przycisku
+    if msg := st.session_state.pop(f"{key}_msg", None):
+        st.toast(msg, icon=":material/visibility:")
+    watched = {w.choice: w for w in repo.list_watched() if w.event_id == e.id}
+    labels = list(dict.fromkeys(choice_label(v) for v in e.variants))
+    chosen = [WHOLE]
+    if labels:
+        old = [WHOLE if not c else c for c in watched if not c or c in labels]
+        chosen = st.multiselect("Co obserwować?", [WHOLE, *labels], default=old or [WHOLE], key=f"{key}_what",
+                                placeholder="Wybierz termin lub grupy",
+                                help="„Cały termin” to suma miejsc we wszystkich grupach.")
+    st.number_input("Powiadom, gdy miejsc jest mniej niż", 1, 100, key=f"{key}_limit",
+                    value=next(iter(watched.values())).threshold if watched else DEFAULT_THRESHOLD)
+    if is_facebook_url(e.url):
+        st.caption("Tej strony (Facebook) agent nie może sprawdzać sam - liczba miejsc zmieni się tylko po ręcznym "
+                   "dodaniu terminu.")
+    elif e.seats_left is None and not any(v.seats_left is not None for v in e.variants):
+        st.caption("Organizator nie podaje teraz liczby miejsc. Powiadomienie pojawi się, gdy termin się wyprzeda, "
+                   "zmieni się opis na stronie albo pojawi się mała liczba miejsc.")
+    with st.container(horizontal=True):
+        st.button("Zapisz zmiany" if watched else "Obserwuj", key=f"{key}_save", type="primary",
+                  icon=":material/visibility:", disabled=not chosen, on_click=_save_watch, args=(e.id, repo, key))
+        if watched:
+            st.button("Przestań obserwować", key=f"{key}_stop", icon=":material/visibility_off:",
+                      on_click=_stop_watch, args=(e.id, repo, key))
+
+
+def watch_button(e: TrackDayEvent, repo: EventRepository) -> None:
+    """Przycisk „Obserwuj” w szczegółach terminu. Stan z bazy, bo w oknie ``e`` zostaje ze starymi danymi."""
+    saved = repo.get_event(e.id)
+    if saved is None or (saved.date_end or saved.date_start) < date.today():
+        return
+    watched = any(w.event_id == e.id for w in repo.list_watched())
+    with st.popover("Obserwujesz" if watched else "Obserwuj",
+                    icon=":material/visibility:" if watched else ":material/add_alert:", key=f"watch_{e.id}",
+                    help="Powiadomienia o wolnych miejscach w tym terminie - strona „Obserwowane / Powiadomienia”."):
+        watch_form(saved, repo, f"watch_{e.id}")

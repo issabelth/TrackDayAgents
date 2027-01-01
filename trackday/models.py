@@ -571,7 +571,7 @@ class NavigationReport(BaseModel):
 SeatState = Literal["wolne", "malo", "wyprzedane", "brak_danych"]
 SeatSource = Literal["strona", "baza"]
 TrendKind = Literal["ubywa", "bez_zmian", "przybywa", "za_malo_danych"]
-AlertKind = Literal["malo", "wyprzedane", "zwolnione"]
+AlertKind = Literal["malo", "wyprzedane", "zwolnione", "opis"]  # opis: strona bez liczby zmieniła opis
 # Zamknięta lista: model wybiera agenta ze schematu, a treść odmowy składa kod.
 OtherAgent = Literal["Poszukiwacz Terminów", "Nawigator", "Meteorolog", "Doradca", "żaden"]
 
@@ -651,6 +651,7 @@ class WatchItem(BaseModel):
     threshold: int = Field(default=3, ge=1, le=100)
     added_at: datetime = Field(default_factory=datetime.now)
     last_seats: int | None = Field(default=None, description="Liczba miejsc przy ostatnim sprawdzeniu przez Strażnika")
+    last_note: str | None = Field(default=None, description="Opis dostępności ze strony, np. '50% or more booked'")
 
 
 class SeatAlert(BaseModel):
@@ -658,8 +659,9 @@ class SeatAlert(BaseModel):
     event_id: str
     choice: str = ""
     kind: AlertKind
-    seats_left: int
+    seats_left: int | None = None
     threshold: int
+    note: str | None = None
     created_at: datetime = Field(default_factory=datetime.now)
     read_at: datetime | None = None
 

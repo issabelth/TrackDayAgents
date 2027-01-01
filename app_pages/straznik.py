@@ -39,7 +39,7 @@ def toggle_watch() -> None:
     else:
         # bieżąca liczba miejsc jest już widoczna - powiadomienie dopiero przy następnej zmianie
         repo.watch(WatchItem(event_id=item.event_id, choice=item.choice, threshold=report.threshold,
-                             last_seats=item.seats_left))
+                             last_seats=item.seats_left, last_note=item.note))
     item.watched = not item.watched
 
 
