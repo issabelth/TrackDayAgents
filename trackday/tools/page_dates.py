@@ -44,7 +44,7 @@ _PATTERNS = [
                        r"(?:[ \t]*[-–—/][ \t]*(?:(?P<y2>20\d\d)[-./](?P<m2>\d\d)[-./])?(?P<d2>\d\d)(?![\d.:]))?")),
     # 21-22.08.2027, 30.06-01.07.2027, 24.04.2027, 9.01.27, 01/05/2027
     ("num", re.compile(rf"(?:(?P<d1>{_D})(?:(?P<x>[./])(?P<m1>{_M})\.?(?:(?P=x)?(?P<y1>20\d\d))?)?{_SEP})?"
-                       rf"(?<![\d,:])(?P<d2>{_D2})(?P<s>[./-])(?P<m2>{_M})(?P=s)(?P<y>20\d\d|\d\d)(?![\d.:])", re.I)),
+                       rf"(?<![\d,:])(?P<d2>{_D2})(?P<s>[./-])(?P<m2>{_M})(?P=s)(?P<y>20\d\d|\d\d)(?!\d|[.:]\d)", re.I)),
     # 5–6 czerwca 2027, 31 Maj – 1 Czerwiec, 2027, 10, 11 i 12 maja
     ("dmon", re.compile(rf"(?P<list>(?:{_D}[ \t]*,[ \t]*)*)(?:(?P<d1>{_D})\.?[ \t]*(?P<m1>{_MONTH})?{_SEP})?"
                         rf"(?<![\d.,:/])(?P<d2>{_D2})\.?[ \t]*(?P<m2>{_MONTH}){_YEAR_AFTER}", re.I)),
@@ -72,6 +72,8 @@ _ACCOUNT_RX = re.compile(r"log-?in|logowanie|zaloguj|register|rejestracja|koszyk
 # serwisy, do których linkuje też sam organizator (zapisy, media społecznościowe)
 _SHARED_SITE_RX = re.compile(r"//(?:[\w-]+\.)*(?:facebook|fb|instagram|youtube|youtu|tiktok|whatsapp|wa|google|goo|"
                              r"forms|eventbrite|messenger)\.\w+", re.I)
+# opłaty, które nie są ceną udziału
+_EXTRA_COST_RX = re.compile(r"zalicz|zadat|kaucj|wypoż|wynaj|dopłat|ubezpiecz|deposit|rental", re.I)
 _SOLD_OUT_RX = re.compile(r"wyprzedan|brak (?:wolnych )?miejsc|sold[ -]?out|ausverkauft", re.I)
 
 
@@ -236,6 +238,37 @@ def has_vague_date(text: str) -> bool:
     return bool(_VAGUE_RX.search(_LINK_RX.sub(" ", text)))
 
 
+_ORDINALS = {"pierwsz": 1, "first": 1, "drug": 2, "second": 2, "trzeci": 3, "third": 3, "czwart": 4, "fourth": 4,
+             "ostatni": -1, "last": -1}
+_MONTH_WEEKEND_RX = re.compile(rf"\b(?P<n>{'|'.join(_ORDINALS)})\w*[ \t]+weekend(?:[ \t]+(?:w|of|in))?[ \t]+"
+                               rf"(?P<m>{_MONTH})(?:,?[ \t]*(?P<y>20\d\d)(?!\d))?", re.I)
+
+
+def month_weekends(text: str, ref: date) -> list[tuple[date, str]]:
+    """„pierwszy weekend lipca 2027” -> (sobota, opis). Pierwszy weekend to ten z pierwszą sobotą miesiąca."""
+    plain = _LINK_RX.sub(" ", text)
+    season = season_year(text)
+    out: dict[date, str] = {}
+    for m in _MONTH_WEEKEND_RX.finditer(plain):
+        month, n = _month(m["m"]), _ORDINALS[m["n"].lower()]
+        if month is None:
+            continue
+
+        def saturday(year: int) -> date:
+            first = date(year, month, 1)
+            first += timedelta(days=(5 - first.weekday()) % 7)
+            if n > 0:
+                return first + timedelta(weeks=n - 1)
+            return max(d for w in range(5) if (d := first + timedelta(weeks=w)).month == month)
+
+        year = int(m["y"]) if m["y"] else season
+        day = saturday(year or ref.year)
+        if not year and day < ref:
+            day = saturday(ref.year + 1)
+        out.setdefault(day, " ".join(m.group().split()))
+    return list(out.items())
+
+
 def noise_limits(text: str) -> set[int]:
     """Limity hałasu ze strony („98 db”) - model bierze je za liczbę miejsc albo cenę."""
     return {int(n) for n in _NOISE_RX.findall(text)}
@@ -269,6 +302,26 @@ def price_in_block(block: str, price: float) -> bool | None:
     return any(abs(_to_number(n) - price) < 0.01 for n in re.findall(_NUMBER, _NOISE_RX.sub(" ", plain)))
 
 
+_PRICE_RANGE_RX = re.compile(rf"\b(?:od|from|ab)[ \t]+(?P<a>{_NUMBER})(?:[ \t]*(?:zł|pln|eur|€|czk|huf))?"
+                             rf"(?:[ \t]*(?:do|to|bis|[-–—])[ \t]*{_NUMBER})?[ \t]*(?P<c>zł|pln|eur|€|czk|huf)", re.I)
+_CURRENCIES = {"zł": "PLN", "€": "EUR"}
+
+
+def lowest_price(note: str | None, text: str | None = None) -> tuple[float, str] | None:
+    """Najniższa cena z opisu „od 450 do 650 zł zależnie od grupy” -> (450, „PLN”).
+
+    Model zapisuje czasem sam opis, bez liczby. Gdy znany jest tekst strony, cena musi w nim stać. Inne opisy
+    (np. „zaliczka 100 zł”) zostają bez liczby - nie wiadomo, czy to cena udziału.
+    """
+    m = _PRICE_RANGE_RX.search(note or "")
+    if m is None or _EXTRA_COST_RX.search(note):
+        return None
+    price = _to_number(m["a"])
+    if text is not None and not price_in_block(text, price):
+        return None
+    return price, _CURRENCIES.get(m["c"].lower(), m["c"].upper())
+
+
 def is_sold_out(block: str) -> bool:
     return bool(_SOLD_OUT_RX.search(block))
 
@@ -281,6 +334,7 @@ class DateCheck:
     end: date | None
     match: PageDate | None = None
     note: str | None = None     # co poprawiono
+    approximate: bool = False   # strona podaje termin tylko opisowo
     end_removed: bool = False   # model podał zakres, a na stronie jest jeden dzień
     problem: str | None = None  # powód odrzucenia
 
@@ -315,7 +369,7 @@ class PageDates:
         hit, why = self._find(start, end, name, url, track, track_text)
         if hit is None:
             if self.vague:
-                return DateCheck(start, end, note="data przybliżona - strona nie podaje dokładnego dnia")
+                return self._from_description(start, end)
             return DateCheck(start, end, problem=f"daty {start:%d.%m.%Y} nie ma na stronie źródła")
         if self.names_tracks and track:
             same_day = [p for p in self.dates if p.start == hit.start]
@@ -334,6 +388,19 @@ class PageDates:
         elif new_end != end and new_end is not None:
             note = "data zakończenia poprawiona według strony"
         return DateCheck(hit.start, new_end, match=hit, note=note, end_removed=end is not None and new_end is None)
+
+    def _from_description(self, start: date, end: date | None) -> DateCheck:
+        """Termin podany opisowo: „pierwszy weekend lipca” liczy kod, resztę („za tydzień”) wyznacza model."""
+        note = "data przybliżona - strona nie podaje dokładnego dnia"
+        weekends = [(d, text) for d, text in month_weekends(self.text, self.ref) if d.month == start.month]
+        if len(weekends) == 1:
+            saturday, text = weekends[0]
+            sunday = saturday + timedelta(days=1)
+            if start not in (saturday, sunday) or end not in (None, sunday):
+                return DateCheck(saturday, sunday if end else None, approximate=True,
+                                 note=f"{note}; z opisu „{text}” wyliczono {saturday:%d.%m.%Y} "
+                                      f"(model podał {start:%d.%m.%Y})")
+        return DateCheck(start, end, note=note, approximate=True)
 
     def _own_link(self, p: PageDate, url: str | None) -> bool:
         """Czy link wydarzenia stoi przy tej dacie i przy żadnej innej."""

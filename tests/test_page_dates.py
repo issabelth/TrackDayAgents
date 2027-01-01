@@ -13,7 +13,7 @@ from trackday.models import ExtractionResult
 from trackday.sources import make_source
 from trackday.storage.db import EventRepository
 from trackday.tools.fetch import FetchResult
-from trackday.tools.page_dates import find_dates, season_year
+from trackday.tools.page_dates import find_dates, lowest_price, month_weekends, season_year
 
 REF = date(2026, 12, 30)
 D = date
@@ -161,3 +161,42 @@ def test_manual_text_is_checked_but_not_rejected():
         src, text="Tor Poznań 24 kwietnia", reference_date=REF)
     assert [e.date_start for e in r.events] == [D(2027, 4, 24), D(2027, 8, 1)]
     assert any("sprawdź termin" in i for i in r.events[1].issues)
+
+
+@pytest.mark.parametrize("text", ["Słomczyn 14.08.2027. Cena 450 zł", "Słomczyn 14.08.2027.", "Termin: 14.08.27.\nZapisy"])
+def test_date_at_end_of_sentence(text):
+    assert [p.start for p in find_dates(text, REF, ())] == [D(2027, 8, 14)]
+
+
+@pytest.mark.parametrize("text, day", [
+    ("pierwszy weekend lipca 2027", D(2027, 7, 3)), ("w drugi weekend lipca 2027", D(2027, 7, 10)),
+    ("ostatni weekend maja 2027", D(2027, 5, 29)), ("First weekend of May 2027", D(2027, 5, 1)),
+    ("Terminy 2028: pierwszy weekend lipca", D(2028, 7, 1)), ("pierwszy weekend lipca", D(2027, 7, 3))])
+def test_month_weekends(text, day):
+    assert [d for d, _ in month_weekends(text, REF)] == [day]
+
+
+def test_first_weekend_is_counted_by_code(monkeypatch):
+    """Przypadek B5: model podał 1 lipca (czwartek)."""
+    r = run(monkeypatch, "<p>W pierwszy weekend lipca 2027 torowanie, Tor Poznań</p>",
+            ev(date_start="2027-07-01", track="Tor Poznań", confidence=0.9))
+    [e] = r.events
+    assert (e.date_start, e.date_end, e.confidence) == (D(2027, 7, 3), None, 0.6)
+    assert any("wyliczono 03.07.2027" in i for i in e.issues)
+
+
+@pytest.mark.parametrize("note, text, expected", [
+    ("Cena od 450 do 650 zł zależnie od grupy", None, (450, "PLN")), ("od 1 260,00 zł", None, (1260, "PLN")),
+    ("od 99-149 €", None, (99, "EUR")), ("od 450 zł", "cena od 500 zł", None), ("zaliczka od 100 zł", None, None),
+    ("cena wkrótce", None, None), (None, None, None), ("od 8 do 16, 450 zł", None, None)])
+def test_lowest_price(note, text, expected):
+    assert lowest_price(note, text) == expected
+
+
+def test_price_range_from_note(monkeypatch):
+    """Przypadek B2: model zapisał sam opis ceny, a data stoi na końcu zdania."""
+    page = "<p>Torowanie Słomczyn 14.08.2027. Cena od 450 do 650 zł zależnie od grupy.</p>"
+    r = run(monkeypatch, page, ev(date_start="2027-08-14", track="Słomczyn",
+                                  price_note="Cena od 450 do 650 zł zależnie od grupy"))
+    [e] = r.events
+    assert (e.price, e.currency, e.price_pln) == (450, "PLN", 450) and "brak ceny" not in e.issues
