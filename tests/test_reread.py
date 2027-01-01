@@ -5,12 +5,13 @@ from datetime import date
 from tests.test_agent import ev
 from trackday.agents import event_scout
 from trackday.agents.event_scout import EventScoutAgent, ScoutInput
-from trackday.config import Settings
+from trackday.config import PROJECT_ROOT, Settings
 from trackday.llm import FakeLLM, LLMError
 from trackday.models import ExtractionResult
 from trackday.sources import make_source
 from trackday.tools.fetch import FetchError, FetchResult
-from trackday.tools.page_dates import price_in_block
+from trackday.tools.html_clean import html_to_text
+from trackday.tools.page_dates import PageDates, price_in_block
 
 REF = date(2026, 12, 30)
 FIRST = ev(date_start="2027-06-21", track="Tor Poznań", price=1090, currency="PLN")
@@ -134,3 +135,36 @@ def test_errors_in_second_reading_keep_first_results(monkeypatch):
 def test_no_second_reading_when_page_has_no_events(monkeypatch):
     r, llm, fetched = run(monkeypatch, [ev(date_start="2027-06-21", track="Tor Poznań")], first=())
     assert r.events == [] and len(llm.calls) == 1 and fetched == []
+
+
+OWN = """<p>2027-06-21 Tor Poznań <a href="/p/a">Zapisz</a></p><p>2027-07-05 Autodrom Most <a href="/p/b">Zapisz</a></p>"""
+OWN_EVENTS = (FIRST, ev(date_start="2027-07-05", track="Autodrom Most"))
+FRIENDS = '<p>Nasi znajomi organizują torowanie na Silesia Ring 22.05.2027 - <a href="%s">szczegóły</a></p>'
+
+
+def test_event_of_another_organizer_is_not_reread(monkeypatch):
+    r, llm, fetched = run(monkeypatch, [ev(date_start="2027-05-22", track="Silesia Ring")],
+                          OWN + FRIENDS % "https://inny.example/22-05", first=OWN_EVENTS)
+    assert len(llm.calls) == 1 and fetched == [] and len(r.events) == 2
+    warnings = r.sources[0].warnings
+    assert len(warnings) == 1 and "innych organizatorów" in warnings[0] and "https://inny.example/22-05" in warnings[0]
+
+
+def test_sign_up_on_social_media_is_still_own_event(monkeypatch):
+    r, llm, _ = run(monkeypatch, [ev(date_start="2027-05-22", track="Silesia Ring")],
+                    OWN + FRIENDS % "https://www.facebook.com/events/1", first=OWN_EVENTS)
+    assert len(llm.calls) == 2 and len(r.events) == 3
+
+
+def test_organizer_with_all_sign_ups_elsewhere_keeps_events(monkeypatch):
+    listing = OWN.replace("/p/", "https://bilety.example/") + FRIENDS % "https://bilety.example/c"
+    r, llm, _ = run(monkeypatch, [ev(date_start="2027-05-22", track="Silesia Ring")], listing, first=OWN_EVENTS)
+    assert len(llm.calls) == 2 and len(r.events) == 3
+
+
+def test_only_friends_event_on_sample_page_is_foreign():
+    base = "https://trackriders.example/blog/"
+    html = (PROJECT_ROOT / "data" / "samples" / "track_riders_club.html").read_text(encoding="utf-8")
+    dates = PageDates(html_to_text(html, base).text, date(2026, 11, 14))
+    foreign = [(p.start, link) for p in dates.dates if (link := dates.other_site_link(p, base))]
+    assert foreign == [(date(2027, 5, 22), "https://mototor.example/terminy/2027-05-22-silesia")]

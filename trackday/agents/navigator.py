@@ -41,7 +41,7 @@ from trackday.models import (
 )
 from trackday.storage.db import EventRepository
 from trackday.tools import geo
-from trackday.tools.dates import _MONTH_STEMS, MONTHS, date_range, month_range
+from trackday.tools.dates import _MONTH_STEMS, MONTHS, date_range, month_range, weekend_range
 from trackday.tools.geo import expand_wawa
 from trackday.tools.normalize import Track, _fold, build_tracks, default_track_defs, load_tracks, match_track
 from trackday.tools.security import detect_injection, sanitize_text
@@ -384,6 +384,13 @@ class NavigatorAgent(BaseAgent[NavigatorInput, NavigationReport]):
                     report.warnings.append(f"Model podał daty {q.date_start} - {q.date_end}, a pytanie dotyczy "
                                            f"{first:%m.%Y} - przyjęto cały miesiąc.")
                 q = q.model_copy(update={"date_start": first.isoformat(), "date_end": last.isoformat()})
+        if q.in_scope and (weekend := weekend_range(question, ref)):
+            days = tuple(d.isoformat() for d in weekend)
+            if (q.date_start, q.date_end or q.date_start) != days:
+                if q.date_start:
+                    report.warnings.append(f"Model podał daty {q.date_start} - {q.date_end}, a pytanie dotyczy "
+                                           f"weekendu - przyjęto {date_range(*weekend)}.")
+                q = q.model_copy(update={"date_start": days[0], "date_end": days[1]})
         if q.in_scope and q.max_km and not _KM_RX.search(_fold(question)):
             # np. „do 2 godzin jazdy” -> model dopisał też 120 km (błąd z testu N3)
             report.warnings.append(f"Model podał limit {q.max_km} km, choć pytanie nie mówi o kilometrach - pominięto.")

@@ -326,6 +326,14 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
         found: list[TrackDayEvent] = []
         robots: dict = {}
         base = src.base_url or src.url
+        # termin, który odsyła na stronę innego organizatora, nie jest wydarzeniem tego źródła
+        foreign = [(p, link) for p in missing if (link := dates.other_site_link(p, base))]
+        if foreign:
+            missing = [p for p in missing if all(p is not q for q, _ in foreign)]
+            sr.warnings.append(f"{label}: pominięto terminy innych organizatorów ({len(foreign)}): "
+                               + ", ".join(f"{dates.describe(p)} ({link})" for p, link in foreign))
+            report.steps.append(AgentStep(
+                tool="skip_foreign", detail=f"{src.name}: {len(foreign)} terminów z linkiem do innej strony."))
         for p in missing[:MAX_REREAD]:
             text, link = dates.excerpt(p), next(iter(dates.near_links(p)), None)
             # gdy użytkownik podał wzorzec podstron, agent nie wchodzi na inne
@@ -413,7 +421,8 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
             if detail_mode and events:
                 continue  # podstrona opisuje jedno wydarzenie; inne daty to np. „zobacz też”
             missing = [dates.describe(p)
-                       for p in dates.missing_dates([(e.date_start, e.date_end, e.track) for e in events])]
+                       for p in dates.missing_dates([(e.date_start, e.date_end, e.track) for e in events])
+                       if detail_mode or not dates.other_site_link(p, src.base_url or src.url)]
             if missing:
                 skipped += len(missing)
                 sr.warnings.append(f"{label}: na stronie są daty bez odczytanego terminu ({len(missing)}) - sprawdź "

@@ -43,7 +43,7 @@ from trackday.models import (
 from trackday.storage.db import EventRepository
 from trackday.tools import geo
 from trackday.tools import weather as wx
-from trackday.tools.dates import month_range, period_label, question_days
+from trackday.tools.dates import month_range, period_label, question_days, weekend_range
 from trackday.tools.normalize import Track, _fold, build_tracks, default_track_defs, load_tracks, match_track, \
     tracks_in_text
 from trackday.tools.security import detect_injection, sanitize_text
@@ -337,7 +337,8 @@ class WeatherAgent(BaseAgent[WeatherInput, WeatherReport]):
                                    f"osobno.")
         elif city and (not q.track or not any(w.startswith(_fold(q.track)[:3]) for w in folded)):
             upd["track"] = city  # tor w tym mieście (lub najbliższy) znajdzie _track_near_city
-        period = question_days(question, report.reference_date) or month_range(question, report.reference_date)
+        period = (question_days(question, report.reference_date) or month_range(question, report.reference_date)
+                  or weekend_range(question, report.reference_date))
         # „7 i 24 czerwca”: osobne dni - zostaje wybór modelu, o ile podał datę
         if period and not (q.date_start and re.search(r"\d\s*(?:i|oraz|,)\s*\d", question)
                            and question_days(question, report.reference_date) is None):
