@@ -135,5 +135,6 @@ def test_bulk_watch_filtered_track(app):
     app.multiselect(key="bulk_tracks").set_value([track]).run()
     assert not app.exception and app.button(key="bulk_w_save").disabled
     assert not [b for b in app.button if b.key == "bulk_w_stop"]  # usuwanie dopiero po zaznaczeniu
+    assert app.button(key="watch_stop_many").disabled  # nic nie zaznaczono
     unwatch_many([mine], repo)
     assert {w.event_id for w in repo.list_watched()} == ids - {mine}

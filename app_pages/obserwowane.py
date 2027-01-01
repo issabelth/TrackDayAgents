@@ -22,6 +22,12 @@ def stop_watching() -> None:
         repo.unwatch(*rows[click.row])
 
 
+def stop_watching_many(rows: list[tuple[str, str]]) -> None:
+    for event_id, choice in rows:
+        repo.unwatch(event_id, choice)
+    st.session_state["watch_removed"] = len(rows)
+
+
 st.title("Obserwowane / Powiadomienia")
 st.caption(":violet-badge[:material/event_seat: Agent 4 · Strażnik Miejsc] Pilnuje wybranych terminów i grup. "
            "Powiadomienie pojawia się, gdy miejsc jest mniej niż próg, gdy termin się wyprzeda, gdy miejsce się "
@@ -57,6 +63,8 @@ if any(a.read_at is None for a in alerts):
     st.button("Oznacz jako przeczytane", icon=":material/done_all:", on_click=repo.mark_alerts_read)
 
 st.subheader("Obserwowane terminy")
+if removed := st.session_state.pop("watch_removed", 0):
+    st.toast(f"Usunięto z obserwowanych: {removed}.", icon=":material/visibility_off:")
 upcoming = {e.id: e for e in repo.list_events(date_from=date.today(), hide_missing=True)}
 with st.expander("Dodaj wiele terminów naraz", icon=":material/playlist_add:", key="watch_bulk"):
     c1, c2 = st.columns(2)
@@ -86,9 +94,19 @@ else:
     table = seat_rows(items)
     table.insert(1, "Próg", [f"mniej niż {limits[i.event_id, i.choice]}" for i in items])
     table["Usuń"] = REMOVE
-    st.dataframe(table, hide_index=True, alt="Obserwowane terminy i liczba wolnych miejsc",
-                 column_config={"Link": st.column_config.LinkColumn(display_text="zapisy ↗"),
-                                "Usuń": st.column_config.ButtonColumn("Usuń", type="tertiary", pinned=True,
-                                                                      on_click=stop_watching, key="watch_click")})
+    # Zaznaczenie to numery wierszy, więc klucz tabeli zależy od jej zawartości: po zmianie listy zaczyna się od nowa
+    # i nie wskaże innych terminów niż wybrane.
+    picked = st.dataframe(
+        table, hide_index=True, on_select="rerun", selection_mode="multi-row",
+        key=f"watch_table_{abs(hash(tuple(st.session_state['watch_rows'])))}",
+        alt="Obserwowane terminy i liczba wolnych miejsc",
+        column_config={"Link": st.column_config.LinkColumn(display_text="zapisy ↗"),
+                       "Usuń": st.column_config.ButtonColumn("Usuń", type="tertiary", pinned=True,
+                                                             on_click=stop_watching, key="watch_click")})
+    chosen = [st.session_state["watch_rows"][r] for r in picked.selection.rows if r < len(items)]
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.button(f"Przestań obserwować zaznaczone ({len(chosen)})", key="watch_stop_many", disabled=not chosen,
+                  icon=":material/visibility_off:", on_click=stop_watching_many, args=(chosen,))
+        st.caption("Zaznacz wiersze po lewej; pole w nagłówku zaznacza wszystkie.")
     history_chart(items, repo)
 st.caption("Sprawdzanie uruchamia użytkownik. Cykliczne sprawdzanie w tle i powiadomienia e-mail to kolejny etap.")
