@@ -11,6 +11,7 @@ from trackday.config import get_settings
 from trackday.evaluation import golden_as_events
 from trackday.models import EventVariant, SeatAlert, WatchItem
 from trackday.storage.db import EventRepository
+from trackday.tools.normalize import alphabetical
 from trackday.ui_seats import unwatch_many
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -151,8 +152,9 @@ def test_add_track_with_form(app):
     app.text_input(key="new_track_aliases").set_value("testowy, tor test")
     app.button(key="new_track_save").click().run()
     assert not app.exception and not app.error
-    new = repo.list_tracks()[-1]
-    assert [t.name for t in repo.list_tracks()] == [*before, "Tor Testowy"]
+    new = next(t for t in repo.list_tracks() if t.name == "Tor Testowy")
+    names = [t.name for t in repo.list_tracks()]
+    assert names == sorted([*before, "Tor Testowy"], key=alphabetical)
     assert (new.lat, new.lon, new.country, new.aliases) == (52.1, 21.2, "PL", ["testowy", "tor test"])
     assert app.text_input(key="new_track_name").value == "" and app.text_input(key="new_track_country").value == "PL"
     assert app.button(key="tracks_delete").disabled and not app.button(key="tracks_save").disabled
@@ -167,5 +169,10 @@ def test_undo_track_delete_restores_order(app):
     app.session_state["tracks_undo"] = (gone, before)
     app.run()
     app.button(key="tracks_undo_btn").click().run()
-    assert not app.exception and repo.list_tracks() == before
+    assert not app.exception and repo.list_tracks() == sorted(before, key=lambda t: alphabetical(t.name))
     assert "tracks_undo_btn" not in [b.key for b in app.button]
+
+
+def test_alphabetical_order_is_polish():
+    assert sorted(["Tor Poznań", "Tor Łódź", "Żywiec", "Zator", "tor Lublin", "Ćmielów", "Czechy"], key=alphabetical) == [
+        "Czechy", "Ćmielów", "tor Lublin", "Tor Łódź", "Tor Poznań", "Zator", "Żywiec"]
