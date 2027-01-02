@@ -19,7 +19,7 @@ Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab5_Izabela Gańko.pdf`]
   usuwane. Pytania spoza roli – odmowa ze wskazaniem właściwego agenta.
 - **Obserwowane / Powiadomienia** (`/obserwowane`): lista obserwowanych terminów i grup z progiem; powiadomienie w aplikacji,
   gdy zostaje mniej miejsc niż próg, termin się wyprzeda albo miejsce się zwolni. Sprawdzanie uruchamia użytkownik.
-- **Testy:** `pytest` – 444 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
+- **Testy:** `pytest` – 445 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
   ([`docs/lab5/`](docs/lab5/)); regresja Agenta 1: 11/11.
 
 ```powershell
@@ -226,7 +226,8 @@ Treść stron jest niezaufana (pośredni prompt injection), dlatego:
 - **Menu po lewej:** Agenci (Poszukiwacz Terminów, Nawigator, Meteorolog, Strażnik Miejsc), Terminy, Do weryfikacji, Mapa, Źródła, Tory,
   Agent (Raport agenta, O agencie, Model), Obserwowane / Powiadomienia. Model, klucz API i data referencyjna są
   w **Agent → Model** (wspólne dla agentów, z możliwością wyboru innego modelu dla jednego z nich).
-- **Agenci → Poszukiwacz Terminów:** lista aktywnych źródeł, pole na jednorazowo wklejony tekst,
+- **Agenci → Poszukiwacz Terminów:** wybór źródeł do przeszukania (nic nie wybrane = wszystkie aktywne;
+  terminy z pozostałych źródeł zostają bez zmian), pole na jednorazowo wklejony tekst,
   przycisk **„Szukaj terminów (uruchom agenta)”** (lub Ctrl+Enter w polu tekstowym), tryb demo (bez LLM).
 - **Źródła:** stała lista stron przeszukiwanych przy każdym uruchomieniu agenta, edytowana w tabeli (`st.data_editor`):
   dodawanie i usuwanie stron, włączanie/wyłączanie, nazwa i organizator, a dla stron, które są tylko listą
