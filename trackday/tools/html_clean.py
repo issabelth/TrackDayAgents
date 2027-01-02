@@ -1,6 +1,7 @@
 """Zamiana HTML na zwarty tekst dla modelu językowego.
 
-* usuwa skrypty, style, iframe'y i elementy UKRYTE (częsty nośnik prompt injection),
+* usuwa skrypty, style, iframe'y i elementy UKRYTE (częsty nośnik prompt injection) - poza treścią, którą
+  skrypt samej strony zaraz odsłania (strumieniowanie React/Next.js),
 * zachowuje linki w postaci ``tekst [link: https://...]`` (rozwinięte do adresów bezwzględnych),
 * tabele zamienia na wiersze ``komórka | komórka``.
 """
@@ -15,6 +16,23 @@ from bs4 import BeautifulSoup, Comment, Tag
 
 _DROP_TAGS = ["script", "style", "noscript", "template", "iframe", "svg", "canvas", "object", "embed", "head"]
 _HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d])", re.I)
+
+# React wysyła treść w ukrytych blokach <div hidden id="S:0"> i wstawia ją w miejsce <template id="B:0">
+_STREAM_RX = re.compile(r'\$R(?:(S)\("(S:\w+)","(P:\w+)"|[CR]\("(B:\w+)","(S:\w+)")')
+
+
+def reveal_streamed(soup: BeautifulSoup) -> None:
+    """Robi to, co przeglądarka: przenosi bloki wskazane przez skrypt strony na ich miejsce. Każdy inny ukryty
+    element zostaje ukryty. Wywołać przed usunięciem skryptów."""
+    code = "\n".join(t.string for t in soup.find_all("script") if t.string and "$R" in t.string)
+    for m in _STREAM_RX.finditer(code):
+        src_id, dst_id = (m[2], m[3]) if m[1] else (m[5], m[4])
+        src, dst = soup.find(id=src_id, hidden=True), soup.find("template", id=dst_id)
+        if src is None or dst is None:
+            continue
+        for child in list(src.contents):
+            dst.insert_before(child.extract())
+        src.decompose()
 
 
 @dataclass
@@ -57,6 +75,7 @@ def extract_links(html: str, base_url: str) -> list[str]:
     Linki z ukrytych elementów są pomijane - ukryty link mógłby prowadzić agenta na stronę atakującego.
     """
     soup = BeautifulSoup(html, "html.parser")
+    reveal_streamed(soup)
     _strip(soup)
     seen: dict[str, None] = {}
     for a in soup.find_all("a", href=True):
@@ -71,6 +90,7 @@ def extract_links(html: str, base_url: str) -> list[str]:
 def html_to_text(html: str, base_url: str | None = None) -> CleanResult:
     soup = BeautifulSoup(html, "html.parser")
     title = soup.title.get_text(strip=True) if soup.title else None
+    reveal_streamed(soup)
     hidden_parts, count = _strip(soup)
 
     for a in soup.find_all("a"):

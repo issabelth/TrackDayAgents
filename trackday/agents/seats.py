@@ -51,6 +51,7 @@ from trackday.tools.fetch import FetchError, FetchResult, fetch_source, fetch_ur
 from trackday.tools.normalize import (
     Track, _fold, base_source, build_tracks, default_track_defs, same_organizer, tracks_in_text)
 from trackday.tools.security import detect_injection, sanitize_text
+from trackday.tools.signup_page import is_signup_url
 from trackday.tools.seats import (
     DEFAULT_THRESHOLD, SeatReading, alert_kind, choice_label, match_group, read_seats, seat_state, seat_trend)
 
@@ -434,6 +435,10 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
             seen = {e.id: max((t for t, _ in self.repository.choice_history(e.id)), default=datetime.min) for e in events}
             events = sorted(events, key=lambda e: seen[e.id])
 
+        def list_url(e: TrackDayEvent) -> str:
+            src = self._source(e)
+            return src.url if src else f"lista:{base_source(e.source_id)}"
+
         def load(key: str, get: PageFetcher, e: TrackDayEvent) -> FetchResult | FetchError | None:
             if key not in pages:
                 if len(pages) >= limit:
@@ -449,8 +454,10 @@ class SeatGuardAgent(BaseAgent[SeatInput, SeatReport]):
         for e in events:
             day = f"{date_range(e.date_start, e.date_end)} {e.track}"
             tries = [(e.url, self.fetch)]
-            if self.fetch_list and not e.variants:  # liczbę miejsc w grupach podaje tylko strona terminu
-                tries.append((f"lista:{base_source(e.source_id)}", self.fetch_list))
+            if self.fetch_list and is_signup_url(e.url):  # formularza zapisu nie wolno pobierać; miejsca są na liście
+                tries = [(list_url(e), self.fetch_list)]
+            elif self.fetch_list and not e.variants:  # liczbę miejsc w grupach podaje tylko strona terminu
+                tries.append((list_url(e), self.fetch_list))
             reading, problem = SeatReading(), ""
             for key, get in tries:
                 page = load(key, get, e)

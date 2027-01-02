@@ -6,6 +6,7 @@ Przepływ dla każdego źródła:
     fetch_source -> [tryb podstron: find_detail_links -> fetch_detail dla każdej podstrony]
     -> html_to_text (+ extract_variants: warianty sesja × grupa ze sklepu) -> detect_injection -> sanitize -> (chunking)
     -> LLM (structured output: ExtractionResult) -> sprawdzenie dat, miejsc i cen ze stroną (PageDates)
+    (strona zapisów z kalendarzem i kartami: read_signup_page zamiast modelu)
     -> walidacja/normalizacja -> TrackDayEvent -> [drugie czytanie: daty ze strony, których model nie zwrócił]
 Na końcu: deduplikacja między źródłami i (opcjonalnie) zapis do SQLite.
 """
@@ -45,6 +46,7 @@ from trackday.tools.normalize import (
     default_track_defs, event_id, match_track)
 from trackday.tools.page_dates import (
     PageDate, PageDates, is_sold_out, lowest_price, number_used_otherwise, price_in_block)
+from trackday.tools.signup_page import SignupPage, read_signup_page
 from trackday.tools.variants import extract_variants
 from trackday.tools.security import detect_injection, same_site, sanitize_text, wrap_untrusted
 
@@ -260,6 +262,8 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
             report.steps.append(AgentStep(tool="fetch_source",
                                           detail=f"{src.name}: pobrano {len(fetched.content)} znaków."))
             base_url = src.base_url or (fetched.final_url if fetched.final_url.startswith("http") else None)
+            if signup := read_signup_page(fetched.content, base_url or src.url):
+                return sr, self._from_signup(src, signup, fetched.content, base_url or src.url, data, sr, report)
             links = self._detail_links(src, fetched.content, base_url, sr, report) if src.detail_link_pattern else []
             if links:
                 detail_mode = True
@@ -434,6 +438,38 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                 detail=f"{src.name}: " + (f"{skipped} dat ze strony bez odczytanego terminu." if skipped
                                           else "każda przyszła data ze strony ma odczytany termin.")))
 
+    def _from_signup(self, src: Source, page: SignupPage, html: str, page_url: str, data: ScoutInput,
+                     sr: SourceReport, report: ScoutReport) -> list[TrackDayEvent]:
+        """Terminy ze strony zapisów odczytane kodem - bez modelu, więc bez ryzyka pomyłki w liczbach."""
+        cleaned = html_to_text(html, page_url)
+        self._flag_injection(src.name, cleaned.text, cleaned.hidden_text, sr, report)
+        sr.warnings.extend(page.warnings)
+        upcoming = [e for e in page.events if e.day >= data.reference_date]
+        n_cards = sum(e.url is not None for e in upcoming)
+        report.steps.append(AgentStep(
+            tool="read_signup_page", detail=f"{src.name}: {n_cards} terminów z kart i {len(upcoming) - n_cards} tylko "
+                                            f"z kalendarza bieżącego miesiąca (bez modelu)."))
+        events = []
+        sr.raw_events = len(upcoming)
+        for e in upcoming:
+            raw = ExtractedEvent(
+                name=e.name, date_start=e.day.isoformat(), date_end=None, start_time=e.start_time, track=e.place,
+                organizer=None, price=e.price, currency="PLN" if e.price is not None else None,
+                price_note=e.price_note, groups=[], url=e.url or page_url, seats_left=e.seats_left, seats_total=None,
+                availability_note=e.note, confidence=1.0, notes=None)
+            ev, problem = self._to_event(raw, src, page_url, data.reference_date, variants=e.variants)
+            if ev is None:
+                sr.rejected_events += 1
+                sr.warnings.append(f"Odrzucono wpis '{e.name}': {problem}")
+                continue
+            if e.url is None:
+                ev.issues.append("termin z kalendarza strony - cena i miejsca w grupach pojawią się bliżej terminu")
+            events.append(ev)
+        sr.valid_events = len(events)
+        report.steps.append(AgentStep(tool="validate", detail=f"{src.name}: {len(events)} poprawnych, "
+                                                              f"{sr.rejected_events} odrzuconych."))
+        return events
+
     def _clean_page(self, label: str, html: str, page_url: str | None, sr: SourceReport,
                     report: ScoutReport) -> tuple[str, str, str, str | None, list[EventVariant]]:
         cleaned = html_to_text(html, page_url)
@@ -495,8 +531,8 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                                       detail=f"{src.name}: pobrano {sr.detail_pages} z {len(links)} podstron."))
         return pages
 
-    def _extract_page(self, src: Source, label: str, text: str, hidden_text: str, data: ScoutInput,
-                      sr: SourceReport, report: ScoutReport) -> list[ExtractedEvent] | None:
+    @staticmethod
+    def _flag_injection(label: str, text: str, hidden_text: str, sr: SourceReport, report: ScoutReport) -> None:
         # Heurystyczna detekcja prompt injection (tylko ostrzeżenie - dane i tak idą jako niezaufane)
         hits = detect_injection(text) + [f"(ukryty element) {h}" for h in detect_injection(hidden_text)]
         if hits:
@@ -505,6 +541,9 @@ class EventScoutAgent(BaseAgent[ScoutInput, ScoutReport]):
                                + " || ".join(h[:120] for h in hits[:3]))
             report.steps.append(AgentStep(tool="detect_injection", detail=f"{label}: {len(hits)} trafień.", ok=False))
 
+    def _extract_page(self, src: Source, label: str, text: str, hidden_text: str, data: ScoutInput,
+                      sr: SourceReport, report: ScoutReport) -> list[ExtractedEvent] | None:
+        self._flag_injection(label, text, hidden_text, sr, report)
         if not text.strip():
             sr.warnings.append(f"{label}: brak treści do analizy.")
             return []
