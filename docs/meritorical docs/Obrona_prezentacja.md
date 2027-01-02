@@ -54,6 +54,7 @@
 
 ## Poszukiwacz Terminów
 
+- **Aktualizacja wybranych źródeł:** mogę odświeżyć terminy tylko jednego lub kilku organizatorów, zamiast czekać na wszystkich. Pozostałe terminy zostają bez zmian, a puste pole oznacza wszystkie aktywne źródła.
 - **Sprawdzanie ze stroną:** daty, ceny i wolne miejsca od modelu są porównywane z treścią strony.
 - **Drugie czytanie:** agent wykrywa pominięte terminy i czyta je ponownie.
 - **Nieaktualne terminy są domyślnie ukryte.** Jeśli termin zniknął ze strony organizatora, nie widać go w kalendarzu, ale zostaje w bazie i można go pokazać filtrem.
