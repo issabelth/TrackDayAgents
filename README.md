@@ -19,7 +19,7 @@ Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab5_Izabela Gańko.pdf`]
   usuwane. Pytania spoza roli – odmowa ze wskazaniem właściwego agenta.
 - **Obserwowane / Powiadomienia** (`/obserwowane`): lista obserwowanych terminów i grup z progiem; powiadomienie w aplikacji,
   gdy zostaje mniej miejsc niż próg, termin się wyprzeda albo miejsce się zwolni. Sprawdzanie uruchamia użytkownik.
-- **Testy:** `pytest` – 443 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
+- **Testy:** `pytest` – 444 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
   ([`docs/lab5/`](docs/lab5/)); regresja Agenta 1: 11/11.
 
 ```powershell
