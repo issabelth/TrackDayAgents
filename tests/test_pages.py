@@ -1,6 +1,8 @@
 """Każda zakładka menu otwiera się bez wyjątku (na pustej, tymczasowej bazie z danymi wzorcowymi)."""
 
+import importlib
 import json
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -30,10 +32,10 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(ui_common, "list_ollama_models", lambda url: ["qwen2.5:7b"])
     monkeypatch.setattr(ui_common, "ollama_loaded", lambda *a, **k: True)
     ui_common.model_options.clear()
-    ui_common.get_repo.clear()
+    ui_common._open_repo.clear()
     yield AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     ui_common.model_options.clear()
-    ui_common.get_repo.clear()
+    ui_common._open_repo.clear()
 
 
 @pytest.mark.parametrize("name", PAGES)
@@ -209,3 +211,18 @@ def test_map_shows_all_tracks_and_marks_free_ones(app):
     data = json.loads(app.get("deck_gl_json_chart")[0].proto.json)["layers"][0]["data"]
     assert len(data) == len(tracks)
     assert [p["name"].split(" (")[0] for p in data if p["free"]] == [tracks[0].name]  # wyprzedany i miniony - nie
+
+
+def test_pages_work_after_code_reload(app, monkeypatch):
+    """Po zmianie plików Streamlit wczytuje moduły od nowa; baza z pamięci podręcznej nie może zwracać starych klas."""
+    app.switch_page("app_pages/terminy.py").run()
+    assert not app.exception
+    for name in [m for m in sys.modules if m == "trackday" or m.startswith("trackday.")]:
+        monkeypatch.delitem(sys.modules, name)  # po teście wracają poprzednie moduły
+    fresh = importlib.import_module("trackday.ui_common")
+    assert fresh is not ui_common
+    monkeypatch.setattr(fresh, "list_ollama_models", lambda url: ["qwen2.5:7b"])
+    monkeypatch.setattr(fresh, "ollama_loaded", lambda *a, **k: True)
+    for name in PAGES:
+        app.switch_page(f"app_pages/{name}.py").run()
+        assert not app.exception, (name, app.exception)

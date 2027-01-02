@@ -19,8 +19,14 @@ from trackday.tools.normalize import default_track_defs
 from trackday.ui_seats import watch_button
 
 
-@st.cache_resource
 def get_repo(path: str) -> EventRepository:
+    """Baza wspólna dla stron. Po zmianie plików .py Streamlit wczytuje moduły od nowa, a pamięć podręczna zostaje -
+    dlatego kluczem jest też klasa: inaczej stara baza zwracałaby terminy starej klasy, których nowy kod nie przyjmuje."""
+    return _open_repo(path, id(EventRepository))
+
+
+@st.cache_resource(show_spinner=False)
+def _open_repo(path: str, class_id: int) -> EventRepository:
     repo = EventRepository(path)
     repo.init_sources(load_sources())  # tylko przy pierwszym uruchomieniu
     repo.init_tracks(default_track_defs())
