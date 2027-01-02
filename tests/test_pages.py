@@ -10,9 +10,10 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from trackday import ui_common
+from trackday.agents.event_scout import EventScoutAgent
 from trackday.config import get_settings
 from trackday.evaluation import golden_as_events
-from trackday.models import EventVariant, SeatAlert, WatchItem
+from trackday.models import EventVariant, SeatAlert, Source, SourceReport, WatchItem
 from trackday.storage.db import EventRepository
 from trackday.tools.normalize import alphabetical
 from trackday.ui_seats import unwatch_many
@@ -226,3 +227,29 @@ def test_pages_work_after_code_reload(app, monkeypatch):
     for name in PAGES:
         app.switch_page(f"app_pages/{name}.py").run()
         assert not app.exception, (name, app.exception)
+
+
+def test_scout_updates_only_chosen_sources(app, monkeypatch):
+    repo = ui_common.get_repo(str(get_settings().db_path))
+    sources = [Source(id=i, name=i.upper(), url=f"https://{i}.example/") for i in ("a", "b", "c")]
+    repo.save_sources([*sources, sources[0].model_copy(update={"id": "off", "name": "OFF", "enabled": False})])
+    base = next(e for e in repo.list_events() if not e.variants)
+    repo.clear()
+    repo.upsert_events([base.model_copy(update={"id": f"e{s.id}", "source_id": s.id, "organizer": s.name, "url": s.url})
+                        for s in sources])
+    runs = []
+
+    def empty_page(self, src, data, report):  # strona bez terminów: zapisane terminy źródła dostają „nie ma na stronie”
+        runs.append(src.id)
+        return SourceReport(source_id=src.id, source_name=src.name), []
+
+    monkeypatch.setattr(EventScoutAgent, "_process_source", empty_page)
+    app.switch_page("app_pages/poszukiwacz.py").run()
+    search = next(b.key for b in app.button if b.label.startswith("Szukaj"))
+    app.multiselect(key="scout_sources").set_value(["b"])
+    app.button(key=search).click().run()
+    assert not app.exception and runs == ["b"]
+    assert {e.source_id for e in repo.list_events() if e.missing_since} == {"b"}
+    app.multiselect(key="scout_sources").set_value([])
+    app.button(key=search).click().run()
+    assert runs == ["b", "a", "b", "c"]  # bez wyboru - wszystkie aktywne

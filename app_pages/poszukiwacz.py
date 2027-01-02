@@ -31,13 +31,20 @@ if not ready:
     model_loading_notice(model, settings)
 
 active_sources = [s for s in repo.list_sources() if s.enabled]
+names = {s.id: s.name for s in active_sources}
+if "scout_sources" in st.session_state:  # wybrane źródło mogło zostać w międzyczasie usunięte lub wyłączone
+    st.session_state["scout_sources"] = [i for i in st.session_state["scout_sources"] if i in names]
 # Formularz: zmiany pól nie uruchamiają agenta - dopiero przycisk lub Ctrl+Enter w polu tekstowym.
 with st.form("scout"):
     if active_sources:
-        st.markdown(f"**Aktywne źródła ({len(active_sources)}):** " + ", ".join(s.name for s in active_sources))
+        picked = st.multiselect("Źródła do przeszukania", list(names), format_func=names.get, key="scout_sources",
+                                placeholder=f"wszystkie aktywne ({len(names)})",
+                                help="Wybierz jedno lub kilka, aby zaktualizować tylko ich terminy. Terminy "
+                                     "z pozostałych źródeł zostają bez zmian. Nic nie wybrane = wszystkie aktywne.")
     else:
+        picked = []
         st.markdown("Brak aktywnych źródeł.")
-    st.caption("Listę stron edytujesz w zakładce **Źródła**.")
+    st.caption("Listę stron edytujesz w zakładce **Źródła**; tu widać tylko aktywne.")
     pasted = st.text_area("Dodatkowo: wklej treść ogłoszenia / posta (jednorazowo)", height=120, key="scout_pasted",
                           placeholder="np. treść posta z Facebooka z terminem torowania")
     run_clicked = st.form_submit_button("Szukaj terminów (uruchom agenta)", type="primary",
@@ -65,7 +72,7 @@ with st.container(horizontal=True):
     st.button("Wyczyść zebrane terminy", help="Lista źródeł i torów zostaje bez zmian.", on_click=clear_events)
 
 if run_clicked:
-    srcs = active_sources
+    srcs = [s for s in active_sources if not picked or s.id in picked]
     if not srcs and not pasted.strip():
         msg = "Brak aktywnych źródeł - dodaj stronę w zakładce Źródła lub wklej treść."
         st.error(msg, icon=":material/error:")
