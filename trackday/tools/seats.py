@@ -11,6 +11,7 @@ from trackday.models import AlertKind, EventVariant, SeatState, SeatTrend, Track
 from trackday.tools.html_clean import html_to_text
 from trackday.tools.normalize import Track, _fold
 from trackday.tools.page_dates import PageDates, is_sold_out
+from trackday.tools.signup_page import read_signup_page, without_numbers
 from trackday.tools.variants import extract_variants
 
 DEFAULT_THRESHOLD = 3          # projekt z Lab 1: powiadomienie, gdy miejsc jest mniej niż 3
@@ -72,6 +73,13 @@ def seats_in_text(block: str, per_total: bool = False) -> SeatReading:
 def read_seats(html: str, event: TrackDayEvent, ref: date, tracks: tuple[Track, ...] | None = None,
                page_url: str | None = None) -> SeatReading:
     """Dostępność terminu ze strony: warianty sklepu albo opis stojący przy dacie i torze tego terminu."""
+    if signup := read_signup_page(html, page_url or event.url):
+        ev = signup.find(event.date_start, event.start_time, event.name, event.url)
+        if ev is None:
+            return SeatReading()
+        if ev.url:
+            return SeatReading(True, total_seats(ev.variants), variants=ev.variants)
+        return SeatReading(True, ev.seats_left, note=ev.note, variants=without_numbers(event.variants, ev))
     variants = extract_variants(html).variants
     if variants:
         return SeatReading(True, total_seats(variants), variants=variants)

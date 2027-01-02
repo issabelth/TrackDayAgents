@@ -107,6 +107,11 @@ def base_source(source_id: str) -> str:
     return source_id.split(":", 1)[1] if source_id.startswith("manual:") else source_id
 
 
+def _above(page: str, url: str) -> bool:
+    """Czy ``page`` to strona nadrzędna (lista terminów) dla ``url`` (strona jednego terminu)."""
+    return url.startswith(page.rstrip("/") + "/") and url.rstrip("/") != page.rstrip("/")
+
+
 def same_stored_event(old: TrackDayEvent, new: TrackDayEvent) -> bool:
     """Czy nowo znaleziony termin to ten sam, który jest już w bazie (aktualizacja, a nie nowy wpis).
 
@@ -123,7 +128,8 @@ def same_stored_event(old: TrackDayEvent, new: TrackDayEvent) -> bool:
     same_src = base_source(old.source_id) == base_source(new.source_id)
     if lo != ln and ((lo and ln) or same_src):
         return False
-    if same_src and old.source_id == new.source_id and old.url != new.url:
+    if same_src and old.source_id == new.source_id and old.url != new.url and not (
+            old.start_time and old.start_time == new.start_time and (_above(old.url, new.url) or _above(new.url, old.url))):
         return False  # dwie sesje tego dnia, każda na osobnej podstronie
     return True
 
@@ -150,6 +156,12 @@ def merge_stored(old: TrackDayEvent, new: TrackDayEvent) -> TrackDayEvent:
         upd["currency"], upd["price_pln"] = old.currency, old.price_pln
     if not new.groups and old.groups:
         upd["groups"] = old.groups
+    if _above(new.url, old.url):  # termin jest teraz tylko na liście - link do niego i grupy zostają, liczby nie
+        upd["url"] = old.url
+        if old.variants and not new.variants:
+            upd["variants"] = [v.model_copy(update={"seats_left": new.seats_left,
+                                                    "availability_note": new.availability_note})
+                               for v in old.variants]
     upd.update(id=old.id, first_seen=old.first_seen, missing_since=None)
     return new.model_copy(update=upd)
 
