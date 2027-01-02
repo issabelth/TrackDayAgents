@@ -19,7 +19,7 @@ Pełny opis: sprawozdanie [`docs/meritorical docs/PAAI_Lab5_Izabela Gańko.pdf`]
   usuwane. Pytania spoza roli – odmowa ze wskazaniem właściwego agenta.
 - **Obserwowane / Powiadomienia** (`/obserwowane`): lista obserwowanych terminów i grup z progiem; powiadomienie w aplikacji,
   gdy zostaje mniej miejsc niż próg, termin się wyprzeda albo miejsce się zwolni. Sprawdzanie uruchamia użytkownik.
-- **Testy:** `pytest` – 436 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
+- **Testy:** `pytest` – 443 testów; `scripts/evaluate_lab5.py` – 22 przypadki dla czterech agentów z prawdziwym modelem
   ([`docs/lab5/`](docs/lab5/)); regresja Agenta 1: 11/11.
 
 ```powershell
@@ -159,6 +159,7 @@ Agent obsługuje dwóch dostawców modelu – wybór w zakładce Agent → Model
 | 1a | `find_detail_links` + `fetch_detail` | **tryb „lista → podstrony”** (opcjonalny, ustawiany dla źródła): zbiera widoczne linki z tej samej domeny pasujące do wzorca, pobiera każdą podstronę (robots.txt, przerwa 0,5 s, limit podstron) – model analizuje każdą podstronę osobno, a jej adres staje się linkiem wydarzenia |
 | 1b | `import_manual` | **terminy dodane ręcznie** (np. z Facebooka): zrzuty ekranu (`prepare_image`) i/lub wklejony opis -> model czytający obrazy -> ta sama walidacja; tor wybrany przez użytkownika; wynik do przejrzenia przed zapisem |
 | 2a | `extract_variants` | **warianty sesja × grupa** ze sklepu WooCommerce: wszystkie warianty, cena i liczba wolnych miejsc („3 w magazynie”) odczytywane deterministycznie z danych formularza (`data-product_variations`) – bez modelu, pewniej i bez tokenów; grupy wydarzenia = grupy, które naprawdę można wybrać, wolne miejsca = suma wariantów |
+| 2b | `read_signup_page` | **strona zapisów z kalendarzem i kartami** (OK2RACE): daty, godziny, ceny i miejsca w grupach czytane kodem, bez modelu; z kalendarza tylko bieżący miesiąc, bo `robots.txt` zabrania pobierać `/api/` i `/zapis/` – dlatego Strażnik czyta miejsca ze strony głównej |
 | 2 | `html_to_text` | usuwa skrypty, style i **ukryte elementy**, zamienia tabele na wiersze, linki na `tekst [link: URL]` |
 | 3 | `detect_injection` | heurystyczny detektor poleceń dla AI (PL/EN) – ostrzeżenie w raporcie |
 | 4 | `llm_extract` | wywołanie modelu (dzieli długie strony na fragmenty) |
@@ -208,7 +209,8 @@ nie przerywa przetwarzania pozostałych – jest raportowany.
 
 ### Bezpieczeństwo (zaimplementowane w PoC)
 Treść stron jest niezaufana (pośredni prompt injection), dlatego:
-1. ukryte elementy HTML (`display:none`, `hidden`, `aria-hidden`…) i komentarze są usuwane przed wysłaniem do modelu;
+1. ukryte elementy HTML (`display:none`, `hidden`, `aria-hidden`…) i komentarze są usuwane przed wysłaniem do modelu (wyjątek: bloki, które skrypt samej strony
+   wstawia w widoczne miejsce – Next.js);
 2. treść jest opakowana w `<dokument_niezaufany>` (próby „zamknięcia” znacznika są neutralizowane), a prompt nakazuje traktować ją wyłącznie jako dane;
 3. heurystyczny detektor poleceń dla AI oznacza źródło jako podejrzane;
 4. wyjście modelu jest walidowane schematem; linki muszą prowadzić do domeny organizatora (inaczej są zastępowane stroną źródła);
@@ -366,6 +368,7 @@ trackday/
   models.py                 # schematy Pydantic (wyjście LLM, wydarzenie, raport)
   tools/fetch.py            # pobieranie źródeł (SSRF, robots.txt, limity)
   tools/html_clean.py       # HTML -> tekst, usuwanie ukrytych elementów
+  tools/signup_page.py      # strona zapisów z kalendarzem i kartami (OK2RACE)
   tools/security.py         # detekcja prompt injection, filtr wejścia, walidacja URL
   tools/page_dates.py       # daty ze strony czytane przez kod: rok, daty spoza strony, dB, pominięte terminy
   tools/normalize.py        # normalizacja torów, deduplikacja
